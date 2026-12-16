@@ -25,8 +25,8 @@ Then open <http://127.0.0.1:8123>. To use a chess GUI instead, add
 Stormefish plays the openings of the Lichess player
 [Stormeman100100](https://lichess.org/@/Stormeman100100). The book is compiled
 into the engine from `book/stormeman.book`, a text file with one position per
-line. Moves are picked at random, weighted by how often they were played and how
-well they scored.
+line. Moves are picked at random in proportion to how many games they were played
+in. Moves played fewer than three times are left out.
 
 Exporting games requires a Lichess login. Either:
 
