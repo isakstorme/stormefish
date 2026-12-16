@@ -47,15 +47,30 @@ Set the UCI option `OwnBook` to `false` to play without the book.
    git clone https://github.com/lichess-bot-devs/lichess-bot
    python3 -m venv lichess-bot/venv
    lichess-bot/venv/bin/pip install -r lichess-bot/requirements.txt
-   cp lichess/config.yml lichess-bot/config.yml
    ```
 
-4. Start it. The `-u` flag upgrades the account and is only needed once:
+4. Start it. The first run asks for the token and saves it in `lichess.token`,
+   which git ignores. `-u` upgrades the account and is only needed once:
 
    ```sh
-   read -rs LICHESS_BOT_TOKEN && export LICHESS_BOT_TOKEN
-   cd lichess-bot && venv/bin/python lichess-bot.py -u
+   scripts/run_bot.sh -u
    ```
+
+### Starting it again
+
+Once it is set up, this is all you need:
+
+```sh
+cd ~/gits/stormefish
+scripts/run_bot.sh
+```
+
+The bot is online while that terminal is open and the computer is awake and
+connected. Press Ctrl-C to stop it. To use a different token, delete
+`lichess.token` and start it again.
+
+Edit `lichess/config.yml` to change which challenges it accepts, then restart the
+bot.
 
 ## Measuring strength
 

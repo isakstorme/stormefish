@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Runs Stormefish on Lichess. Extra arguments go to lichess-bot:
+#
+#   scripts/run_bot.sh -u    first run: upgrade the account to a bot (permanent)
+#   scripts/run_bot.sh       every run after that
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+token_file=lichess.token # ignored by git
+if [[ ! -d lichess-bot/venv ]]; then
+    echo "lichess-bot is not installed; see README.md" >&2
+    exit 1
+fi
+# Prints the account a token belongs to, or fails if it cannot run a bot.
+token_account() {
+    curl -sS -m 20 -X POST --data-binary @- https://lichess.org/api/token/test <<<"$1" |
+        python3 -c '
+import json, sys
+info = next(iter(json.load(sys.stdin).values()), None)
+if not info:
+    sys.exit("Lichess does not recognise that token.")
+if "bot:play" not in info["scopes"].split(","):
+    sys.exit("That token lacks the \"Play games with the bot API\" permission.")
+print(info["userId"])'
+}
+
+while [[ ! -s $token_file ]]; do
+    read -rsp "Paste the bot account's Lichess token (it stays hidden): " token
+    echo
+    token=${token//[[:space:]]/}
+    [[ -n $token ]] || continue
+    account=$(token_account "$token") || continue
+    read -rp "This token belongs to '$account'. Use it? [y/N] " answer
+    [[ $answer == [yY]* ]] || continue
+    (umask 077 && printf '%s\n' "$token" >"$token_file")
+done
+
+cargo build --release --quiet
+cp lichess/config.yml lichess-bot/config.yml
+LICHESS_BOT_TOKEN=$(<"$token_file")
+export LICHESS_BOT_TOKEN
+cd lichess-bot
+exec venv/bin/python lichess-bot.py "$@"
