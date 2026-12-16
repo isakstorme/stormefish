@@ -53,3 +53,15 @@ dkms.conf
 
 # debug information files
 *.dwo
+
+# Rust
+/target
+
+# Downloaded games and secrets
+/data
+*.pgn
+.env
+*.token
+
+# Checkout of the lichess-bot bridge
+/lichess-bot

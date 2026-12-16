@@ -1,1 +1,80 @@
-# stormefish
+# Stormefish
+
+Stormefish is a chess engine written in Rust. It speaks UCI, so it works in any
+chess GUI, and it can play on Lichess through
+[lichess-bot](https://github.com/lichess-bot-devs/lichess-bot).
+
+## Build and test
+
+```sh
+cargo build --release     # engine: target/release/stormefish
+cargo test --release
+```
+
+## Play against it
+
+```sh
+cargo run --release --example play
+```
+
+Then open <http://127.0.0.1:8123>. To use a chess GUI instead, add
+`target/release/stormefish` as a UCI engine.
+
+## Opening book
+
+Stormefish plays the openings of the Lichess player
+[Stormeman100100](https://lichess.org/@/Stormeman100100). The book is compiled
+into the engine from `book/stormeman.book`, a text file with one position per
+line. Moves are picked at random, weighted by how often they were played and how
+well they scored.
+
+Exporting games requires a Lichess login. Either:
+
+- log in, open <https://lichess.org/@/Stormeman100100/download>, save the PGN and
+  run `scripts/update_book.sh path/to/games.pgn`, or
+- set `LICHESS_BOT_TOKEN` and run `scripts/update_book.sh`.
+
+Set the UCI option `OwnBook` to `false` to play without the book.
+
+## Playing on Lichess
+
+1. Create a **new** Lichess account that has never played a game. Upgrading it to
+   a bot account cannot be undone.
+2. Create an API token for it with the `bot:play` scope.
+3. Set up the bridge from this directory:
+
+   ```sh
+   git clone https://github.com/lichess-bot-devs/lichess-bot
+   python3 -m venv lichess-bot/venv
+   lichess-bot/venv/bin/pip install -r lichess-bot/requirements.txt
+   cp lichess/config.yml lichess-bot/config.yml
+   ```
+
+4. Start it. The `-u` flag upgrades the account and is only needed once:
+
+   ```sh
+   read -rs LICHESS_BOT_TOKEN && export LICHESS_BOT_TOKEN
+   cd lichess-bot && venv/bin/python lichess-bot.py -u
+   ```
+
+## Measuring strength
+
+`examples/match.rs` plays two UCI engines against each other from random openings:
+
+```sh
+cargo run --release --example match -- \
+  "target/release/stormefish;OwnBook=false" \
+  "stockfish;UCI_LimitStrength=true;UCI_Elo=2200" 100 100 6
+```
+
+The numbers are games, milliseconds per move and parallel games.
+
+## Layout
+
+| Path | Purpose |
+| --- | --- |
+| `src/search.rs` | Search, move ordering, time management |
+| `src/eval.rs` | Position evaluation |
+| `src/book.rs` | Opening book lookup |
+| `src/main.rs` | UCI interface |
+| `src/bin/bookgen.rs` | Builds the book from a PGN |
