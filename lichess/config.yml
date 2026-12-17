@@ -34,7 +34,8 @@ challenge:
     - bullet
     - blitz
   modes:
-    - casual                # add "rated" to accept rated games too
+    - casual
+    - rated
 
 greeting:
   hello: "Hi! I'm {me}, a chess engine written in Rust. Good luck! Source: https://github.com/isakstorme/stormefish"
