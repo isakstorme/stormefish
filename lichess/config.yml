@@ -16,7 +16,7 @@ engine:
     offer_draw_enabled: true
   uci_options:
     Hash: 256
-    Move Overhead: 100
+    Move Overhead: 200      # ms lost to lag on every move
 
 abort_time: 30
 move_overhead: 1000         # ms reserved for network lag
@@ -26,20 +26,18 @@ challenge:
   accept_bot: true
   min_increment: 0
   max_increment: 20
-  min_base: 60
-  max_base: 1800
+  min_base: 0               # allows 1/2+0 and 0+1; Lichess bars bots from 1/4+0
+  max_base: 480
   variants:
     - standard
   time_controls:
     - bullet
     - blitz
-    - rapid
-    - classical
   modes:
-    - casual                # add "rated" once you trust it
+    - casual                # add "rated" to accept rated games too
 
 greeting:
-  hello: "Hi! I'm {me}, running Stormefish. Good luck!"
+  hello: "Hi! I'm {me}, a chess engine written in Rust. Good luck! Source: https://github.com/isakstorme/stormefish"
   goodbye: "Good game!"
 
 matchmaking:
