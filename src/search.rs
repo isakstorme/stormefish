@@ -39,8 +39,11 @@ impl Limits {
         let Some((time, inc)) = self.clock else {
             return (None, None);
         };
-        let time = time.saturating_sub(self.overhead).max(Duration::from_millis(1));
         let moves = self.moves_to_go.unwrap_or(30).clamp(1, 30);
+        // Every future move costs overhead too, so set aside whatever the
+        // increment will not pay back. Otherwise lag alone loses fast games.
+        let reserve = self.overhead + self.overhead.saturating_sub(inc) * moves;
+        let time = time.saturating_sub(reserve).max(Duration::from_millis(1));
         let target = time / moves + inc * 3 / 4;
         // Never plan to spend more than a quarter of the clock on one move,
         // unless the time control is about to be reached.
@@ -686,6 +689,20 @@ mod tests {
         s.path.push(board.hash_without_ep());
         board.play("e2e4".parse().unwrap());
         assert!(!s.is_repetition(&board));
+    }
+
+    #[test]
+    fn reserves_time_for_lag_without_increment() {
+        let hard = |ms: u64, inc: u64| {
+            let limits = Limits {
+                clock: Some((Duration::from_millis(ms), Duration::from_millis(inc))),
+                overhead: Duration::from_millis(200),
+                ..Default::default()
+            };
+            limits.budget().1.unwrap()
+        };
+        assert!(hard(5_000, 0) <= Duration::from_millis(1));
+        assert!(hard(5_000, 1_000) >= Duration::from_millis(500));
     }
 
     #[test]
