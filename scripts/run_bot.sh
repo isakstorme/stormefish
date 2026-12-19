@@ -36,6 +36,12 @@ while [[ ! -s $token_file ]]; do
 done
 
 cargo build --release --quiet
+# Stormefish's additions to lichess-bot; applied once, kept across restarts.
+patch=lichess/lichess-bot.patch
+if ! git -C lichess-bot apply --reverse --check "../$patch" 2>/dev/null; then
+    git -C lichess-bot apply "../$patch" ||
+        echo "Warning: $patch does not apply to this lichess-bot; running without it." >&2
+fi
 cp lichess/config.yml lichess-bot/config.yml
 LICHESS_BOT_TOKEN=$(<"$token_file")
 export LICHESS_BOT_TOKEN
