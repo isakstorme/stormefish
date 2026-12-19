@@ -22,7 +22,12 @@ Board representation, legal move generation and Zobrist hashing come from the
 
 ### `src/search.rs`: search
 
-The search is single-threaded.
+The search can use several threads (the `Threads` option; the bot uses 4). It
+uses "lazy SMP": every thread searches the same position on its own, and they
+help each other only through the shared transposition table, so a position one
+thread has searched is cheap for the others. The main thread decides the move;
+the helpers stop when it is done. In tests, 4 threads beat 1 thread by about
+160 Elo at 100 ms per move.
 
 **Core**
 
@@ -31,7 +36,7 @@ The search is single-threaded.
 | Iterative deepening | Searches to depth 1, 2, 3 and so on (at most 100), so a move is always ready when time runs out. |
 | Principal variation search | Alpha-beta in negamax form. The first move gets the full window; the rest get a null window, and are searched again if they turn out better than expected. |
 | Aspiration windows | From depth 5, starts with a window of ±25 centipawns around the previous score and widens it when the score falls outside. |
-| Transposition table | Remembers the result and best move of positions already searched, keyed by Zobrist hash. New entries always replace old ones. The size is a power of two. |
+| Transposition table | Remembers the result and best move of positions already searched, keyed by Zobrist hash. New entries always replace old ones. The size is a power of two. Shared by all threads without locks: each entry is packed into one 64-bit word and stored next to the key XORed with that word, so an entry that two threads wrote at once fails the key check. |
 | Quiescence search | At depth 0, continues with captures and queen promotions until the position is calm. When in check, it searches every move. |
 | Mate scores | Counted by distance from the root, so shorter mates are preferred. Mate distance pruning skips lines that cannot beat a mate already found. |
 | Draw detection | Repetition, the fifty-move rule and insufficient material. A single repetition already counts as a draw inside the search. |
@@ -74,18 +79,31 @@ found a mate that deeper search cannot improve.
 
 ### `src/eval.rs`: evaluation
 
-Scores a position in centipawns from the side to move's point of view.
+Scores a position in centipawns from the side to move's point of view. Every
+term has a middlegame and an endgame value, blended by how much material is left
+(**tapered evaluation**), so for example a passed pawn matters more as pieces
+come off.
 
-- **Piece-square tables:** each piece has a value that depends on its square. The
-  numbers are the published PeSTO values.
-- **Tapered evaluation:** every piece has a middlegame and an endgame score,
-  blended by how much material is left.
-- **Bishop pair:** a bonus of 25 (middlegame) to 45 (endgame) centipawns.
-- The tables are combined at compile time by a `const fn`.
+| Term | What it rewards or punishes |
+| --- | --- |
+| Material and piece-square tables | Each piece's value depends on its square. The numbers are the published PeSTO values, combined at compile time by a `const fn`. |
+| Bishop pair | 25 (middlegame) to 45 (endgame) centipawns. |
+| Passed pawns | A pawn with no enemy pawn ahead of it on its own or the adjacent files. The bonus grows with its rank, up to 60/120 on the seventh. Halved when the square in front is occupied. In the endgame it also counts how close each king is to the square in front: the enemy king far away is good, our own king close is good. |
+| Isolated pawns | No friendly pawn on the adjacent files: −8/−12. |
+| Doubled pawns | −8/−20 for each extra pawn on a file. |
+| Mobility | For knights, bishops, rooks and queens: the number of squares they can move to that are not attacked by enemy pawns, compared with a typical number. |
+| Rooks on open files | +30/+10 on a file with no pawns, +12/+8 on a file without own pawns. |
+| King safety | Counts attacks by knights, bishops, rooks and queens on the squares around the enemy king, weighted by piece. Only counted with two or more attackers and our queen on the board, and only in the middlegame. A table turns the total into a bonus that grows faster than linearly, up to 500 centipawns. |
+| Tempo | +10/+5 for the side to move. |
 
-There are no separate terms for king safety, pawn structure or mobility, and no
-neural network. The file also holds the insufficient material check and the en
-passant helper used elsewhere.
+There is no neural network. The values were chosen by hand and checked with
+matches: the extra terms beat the plain tables by about 140 Elo at 100 ms per
+move, while halving king safety or raising passed pawns or mobility by half
+made no significant difference. A test checks that every puzzle position scores
+the same with colours swapped.
+
+The file also holds the insufficient material check and the en passant helper
+used elsewhere.
 
 ### `src/book.rs`: opening book
 
@@ -103,7 +121,7 @@ passant helper used elsewhere.
   `setoption`, `position`, `go`, `stop` and `quit`.
 - The search runs on a **worker thread** and is interrupted through a shared
   atomic flag, so `stop` works while the engine is thinking.
-- Options: `Hash` (table size in MB), `OwnBook` and `Move Overhead` (ms set aside
+- Options: `Hash` (table size in MB), `Threads`, `OwnBook` and `Move Overhead` (ms set aside
   for lag).
 - The book is used only with a clock or a fixed time per move, not for analysis
   to a fixed depth or an infinite search.
@@ -199,9 +217,11 @@ Three things exist locally but are not in git: `lichess.token` (secret),
 
 `cargo test --release` runs the unit tests, which sit at the bottom of each file:
 
-- `search.rs`: finding mates, positions without legal moves, exchange evaluation,
-  repetition and time budgets
-- `eval.rs`: symmetry between colours and insufficient material
+- `search.rs`: finding mates (also with four threads), positions without legal
+  moves, exchange evaluation, repetition, time budgets, and packing of table
+  entries
+- `eval.rs`: symmetry between colours (every puzzle position scores the same
+  with colours swapped), passed and doubled pawns, and insufficient material
 - `book.rs`: move picking, position keys, and that every move in the book is legal
 
 The `tests/` folder holds tests that use the whole program:

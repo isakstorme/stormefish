@@ -13,6 +13,7 @@ use stormefish::search::{Limits, Searcher};
 
 const DEFAULT_HASH_MB: usize = 64;
 const DEFAULT_OVERHEAD_MS: u64 = 50;
+const MAX_THREADS: usize = 64;
 
 struct Engine {
     searcher: Arc<Mutex<Searcher>>,
@@ -50,6 +51,7 @@ fn main() {
                 println!("id name Stormefish {}", env!("CARGO_PKG_VERSION"));
                 println!("id author isakstorme");
                 println!("option name Hash type spin default {DEFAULT_HASH_MB} min 1 max 4096");
+                println!("option name Threads type spin default 1 min 1 max {MAX_THREADS}");
                 println!("option name OwnBook type check default true");
                 println!(
                     "option name Move Overhead type spin default {DEFAULT_OVERHEAD_MS} min 0 max 5000"
@@ -101,6 +103,12 @@ impl Engine {
                 if let Ok(mb) = value.parse::<usize>() {
                     self.halt();
                     self.searcher.lock().unwrap().resize(mb.clamp(1, 4096));
+                }
+            }
+            "threads" => {
+                if let Ok(n) = value.parse::<usize>() {
+                    self.halt();
+                    self.searcher.lock().unwrap().set_threads(n.clamp(1, MAX_THREADS));
                 }
             }
             "ownbook" => self.own_book = value.eq_ignore_ascii_case("true"),
