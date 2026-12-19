@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 
 token_file=lichess.token # ignored by git
 if [[ ! -d lichess-bot/venv ]]; then
-    echo "lichess-bot is not installed; see README.md" >&2
+    echo "lichess-bot is not installed; run scripts/setup.sh first" >&2
     exit 1
 fi
 # Prints the account a token belongs to, or fails if it cannot run a bot.
