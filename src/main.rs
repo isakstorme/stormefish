@@ -20,6 +20,8 @@ struct Engine {
     worker: Option<JoinHandle<()>>,
     book: Book,
     own_book: bool,
+    /// Whether "out of book" has been printed this game.
+    left_book: bool,
     overhead: Duration,
     board: Board,
     game: Vec<u64>,
@@ -35,6 +37,7 @@ fn main() {
         worker: None,
         book: Book::embedded(),
         own_book: true,
+        left_book: false,
         overhead: Duration::from_millis(DEFAULT_OVERHEAD_MS),
         board: Board::default(),
         game: Vec::new(),
@@ -57,6 +60,7 @@ fn main() {
             Some(&"ucinewgame") => {
                 engine.halt();
                 engine.searcher.lock().unwrap().new_game();
+                engine.left_book = false;
             }
             Some(&"setoption") => engine.set_option(&words),
             Some(&"position") => {
@@ -163,6 +167,9 @@ impl Engine {
                 return;
             }
         }
+        // Announce the first move after leaving the book, once per game.
+        let announce = self.own_book && playing && !infinite && !self.left_book;
+        self.left_book |= announce;
 
         self.stop.store(false, Ordering::Relaxed);
         let (searcher, stop) = (self.searcher.clone(), self.stop.clone());
@@ -177,7 +184,13 @@ impl Engine {
                         thread::sleep(Duration::from_millis(5));
                     }
                     match best {
-                        Some((mv, _)) => println!("bestmove {}", display_uci_move(&board, mv)),
+                        Some((mv, _)) => {
+                            let mv = display_uci_move(&board, mv);
+                            if announce {
+                                println!("info string out of book, played {mv}");
+                            }
+                            println!("bestmove {mv}");
+                        }
                         None => println!("bestmove 0000"),
                     }
                 })

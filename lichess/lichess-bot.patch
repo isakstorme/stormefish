@@ -1,0 +1,41 @@
+Stormefish's additions to lichess-bot. scripts/run_bot.sh applies this to the
+lichess-bot checkout when it is not applied yet.
+
+- Chat: when the engine prints "info string out of book", say in the player and
+  spectator chat which move took it out of its opening book.
+
+diff --git a/lib/lichess_bot.py b/lib/lichess_bot.py
+index 0fa78df..133bc73 100644
+--- a/lib/lichess_bot.py
++++ b/lib/lichess_bot.py
+@@ -763,6 +763,7 @@ def play_game(li: lichess.Lichess,
+                                              correspondence_move_time,
+                                              engine_cfg,
+                                              fake_think_time(config, board, game))
++                            announce_out_of_book(conversation, engine, board)
+                             time.sleep(to_seconds(delay))
+                         elif is_game_over(game):
+                             tell_user_game_result(game, board)
+@@ -913,6 +914,22 @@ def get_greeting(greeting: str, greeting_cfg: Configuration, keyword_map: defaul
+     return greeting_text.format_map(keyword_map)
+ 
+ 
++def announce_out_of_book(conversation: Conversation, engine: engine_wrapper.EngineWrapper, board: chess.Board) -> None:
++    """Stormefish: tell the chat which move took the engine out of its opening book ("info string out of book")."""
++    info = engine.move_commentary[-1] if engine.move_commentary else {}
++    text = info.get("string")
++    if not isinstance(text, str) or not text.startswith("out of book"):
++        return
++    if board.move_stack:
++        before = board.copy()
++        last = before.pop()
++        message = f"Out of book after {before.san(last)}"
++    else:
++        message = "Out of book"
++    conversation.send_message("player", message)
++    conversation.send_message("spectator", message)
++
++
+ def say_hello(conversation: Conversation, hello: str, hello_spectators: str, board: chess.Board) -> None:
+     """Send the greetings to the chat rooms."""
+     if len(board.move_stack) < 2:
