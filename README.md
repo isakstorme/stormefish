@@ -84,6 +84,25 @@ cargo run --release --example match -- \
 
 The numbers are games, milliseconds per move and parallel games.
 
+`scripts/gauntlet.sh` plays Stockfish at 2000, 2400 and 2800 and estimates
+Stormefish's rating on Stockfish's scale; `--record` saves the result in
+`docs/strength.md`.
+
+## Full test
+
+`scripts/full_test.sh` runs everything: build, `cargo test`, the puzzles, a
+match against the engine on `main` (when the engine differs from it) and the
+gauntlet. It takes about 30 minutes, or 3 to 5 with `--quick`, ends with a
+summary and saves its output in `target/full-test/`.
+
+```sh
+scripts/full_test.sh --quick              # fast check while working
+scripts/full_test.sh --record             # before a release; records the rating
+scripts/full_test.sh --base origin/main   # compare with GitHub's main instead
+```
+
+Stockfish must be installed for the games (`sudo apt install stockfish`).
+
 ## Layout
 
 | Path | Purpose |
