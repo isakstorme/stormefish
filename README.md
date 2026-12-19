@@ -6,7 +6,11 @@ chess GUI, and it can play on Lichess through
 
 ## Build and test
 
+You need Git and [Rust](https://rustup.rs) 1.85 or newer.
+
 ```sh
+git clone https://github.com/isakstorme/stormefish
+cd stormefish
 cargo build --release     # engine: target/release/stormefish
 cargo test --release
 ```
@@ -38,30 +42,36 @@ Set the UCI option `OwnBook` to `false` to play without the book.
 
 ## Playing on Lichess
 
+This works on Linux, and should work on macOS and on Windows through WSL. Besides
+Git and Rust you need curl and Python 3.11 or newer. On Debian and Ubuntu, also
+install `python3-venv`.
+
 1. Create a **new** Lichess account that has never played a game. Upgrading it to
    a bot account cannot be undone.
-2. Create an API token for it with the `bot:play` scope.
-3. Set up the bridge from this directory:
+2. While logged in to it, [create an API token](https://lichess.org/account/oauth/token)
+   with the `bot:play` scope ("Play games with the bot API").
+3. From the `stormefish` directory, build the engine and install lichess-bot:
 
    ```sh
-   git clone https://github.com/lichess-bot-devs/lichess-bot
-   python3 -m venv lichess-bot/venv
-   lichess-bot/venv/bin/pip install -r lichess-bot/requirements.txt
+   scripts/setup.sh
    ```
 
-4. Start it. The first run asks for the token and saves it in `lichess.token`,
-   which git ignores. `-u` upgrades the account and is only needed once:
+4. Start the bot. The first run asks for the token and saves it in
+   `lichess.token`, which git ignores. `-u` upgrades the account and is only
+   needed once:
 
    ```sh
    scripts/run_bot.sh -u
    ```
 
+To run your own version, change the greeting in `lichess/config.yml`, which links
+to this repository.
+
 ### Starting it again
 
-Once it is set up, this is all you need:
+Once it is set up, run this from the `stormefish` directory:
 
 ```sh
-cd ~/gits/stormefish
 scripts/run_bot.sh
 ```
 

@@ -141,6 +141,12 @@ HTML, CSS and JavaScript, with take back and PGN copy.
 Rebuilds the book from a PGN file, or downloads the games from Lichess first. It
 writes to a temporary file, so a failed run does not damage the existing book.
 
+### `scripts/setup.sh`
+
+Prepares a fresh clone for Lichess: checks the required tools, builds the engine
+and installs a fixed, tested version of lichess-bot. It does not need a token and
+is safe to run again.
+
 ### `scripts/run_bot.sh`
 
 Asks for and checks the Lichess token on the first run, builds the engine, copies
