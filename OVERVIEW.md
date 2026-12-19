@@ -136,6 +136,33 @@ from this computer. It keeps no game state: the page sends the full move list wi
 every request, and the server replays it. `play.html` is the board, in plain
 HTML, CSS and JavaScript, with take back and PGN copy.
 
+### `examples/puzzles.rs` and `scripts/sample_puzzles.py`: tactics test
+
+`puzzles.rs` runs the engine on the Lichess puzzles in `puzzles/lichess.csv` and
+reports how many it solves, by rating and by theme, with links to the missed
+ones. A puzzle counts as solved when the engine finds every move of the
+solution; a different mate also counts. `sample_puzzles.py` made that file: a
+fixed sample of 1,000 puzzles from the Lichess puzzle database, spread evenly
+over difficulty.
+
+### `scripts/gauntlet.sh`: rating estimate
+
+Runs `match.rs` against Stockfish at several `UCI_Elo` levels (default 2000,
+2400 and 2800), prints a table with the score and performance rating at each
+level, and the overall performance: the rating at which the expected score
+against these opponents equals the actual score. With `--record` it appends the
+table to `docs/strength.md`, with the date and commit, to follow strength over
+time. Ratings are only comparable between runs with the same settings.
+
+### `scripts/full_test.sh`: everything at once
+
+Builds, runs `cargo test`, the puzzles (`examples/puzzles.rs`), a match against
+the engine on `--base` (default `main`) and the gauntlet, then prints a summary
+with each step's result and time. The base engine is built in a separate git
+worktree in `target/base-tree`, and the match is skipped when `src/`, the book
+and the Cargo files are unchanged from the base. A failed step is reported and
+the others still run, except that nothing runs after a failed build.
+
 ### `scripts/update_book.sh`
 
 Rebuilds the book from a PGN file, or downloads the games from Lichess first. It
@@ -170,3 +197,15 @@ Three things exist locally but are not in git: `lichess.token` (secret),
   repetition and time budgets
 - `eval.rs`: symmetry between colours and insufficient material
 - `book.rs`: move picking, position keys, and that every move in the book is legal
+
+The `tests/` folder holds tests that use the whole program:
+
+- `uci.rs` starts the engine binary and talks UCI to it like lichess-bot does: the
+  handshake and options, legal moves through a game, the book being used only
+  when playing, mate in one, `stop` after `go infinite`, and the null move
+  `0000` when there is no legal move
+- `puzzles.rs` checks that every puzzle solution in `puzzles/lichess.csv` is legal
+
+Strength is measured outside `cargo test`, because it takes minutes and the
+result is a statistic rather than pass or fail: see `match.rs`, `gauntlet.sh`
+and `full_test.sh` above.
