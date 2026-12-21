@@ -406,6 +406,23 @@ impl Searcher {
         if ply >= MAX_PLY {
             return evaluate(board);
         }
+        // Any stored result is at least as deep as this search: use it when
+        // it is conclusive, and try its move first.
+        let mut tt_move = None;
+        if let Some(entry) = self.tt.load(board.hash()) {
+            tt_move = entry.mv;
+            let s = from_tt(entry.score as i32, ply);
+            let pv_node = beta - alpha > 1;
+            if !pv_node
+                && match entry.bound {
+                    Bound::Exact => true,
+                    Bound::Lower => s >= beta,
+                    Bound::Upper => s <= alpha,
+                }
+            {
+                return s;
+            }
+        }
         let mut best = -INF;
         let moves = if in_check {
             let moves = all_moves(board);
@@ -422,7 +439,9 @@ impl Searcher {
             noisy_moves(board)
         };
         let stand_pat = best;
-        let mut scored = self.score_moves(board, &moves, None, ply);
+        // The stored move may be quiet; only noisy moves are searched here.
+        let tt_move = tt_move.filter(|m| moves.contains(m));
+        let mut scored = self.score_moves(board, &moves, tt_move, ply);
         for i in 0..scored.len() {
             let mv = pick(&mut scored, i);
             if !in_check {
