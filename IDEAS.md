@@ -57,7 +57,7 @@ waiting in another branch, to avoid conflicts.
       out of `src/search.rs`.
 - [x] **`src/uci.rs`:** move the UCI protocol out of `src/main.rs`, including the
       choice between book and search and the "out of book" message.
-- [ ] **`examples/match.rs` and `Move Overhead`:** it sends `go movetime`, and the
+- [x] **`examples/match.rs` and `Move Overhead`:** it sends `go movetime`, and the
       engine subtracts its default 50 ms overhead, so "100 ms per move" is really
       about 50 ms and "50 ms" is almost nothing. Set the overhead to 0 for both
       engines.
