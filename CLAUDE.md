@@ -7,7 +7,7 @@ README.md for the layout, setup and everyday commands.
 
 - Build: `cargo build --release`
 - Test: `cargo test --release`
-- Compare strength: `cargo run --release --example match -- "<engine A>" "<engine B>" <games> <ms per move> [threads]`
+- Compare strength: `cargo run --release --example match -- "<engine A>" "<engine B>" <games> <ms per move> [threads] [--sprt <elo0> <elo1>]`
 - Everything (build, tests, puzzles, games): `scripts/full_test.sh` (`--quick` for a fast run)
 - Rating against Stockfish: `scripts/gauntlet.sh`
 - Rebuild the opening book: `scripts/update_book.sh <games.pgn>`

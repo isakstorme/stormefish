@@ -147,6 +147,13 @@ lopsided positions rejected, and is played twice with colours swapped for
 fairness. Games run in parallel threads. It reports the score, the Elo difference
 and a 95% confidence interval.
 
+With `--sprt <elo0> <elo1>` it runs a sequential probability ratio test (SPRT)
+of "A is elo0 Elo stronger" against "elo1 Elo stronger", at 5% risk of each
+error, and stops when one is accepted. The log-likelihood ratio uses the
+normalized GSPRT approximation that fishtest uses, with each pair of games on
+one opening as a sample (pentanomial). It prints progress every 100 games on
+stderr, and the verdict with the number of games it took.
+
 ### `examples/play.rs` and `examples/play.html`: play in the browser
 
 `play.rs` is a small HTTP server built on the standard library, reachable only
