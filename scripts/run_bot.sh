@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs Stormefish on Lichess. It accepts challenges but sends none; to have it
 # challenge other bots too, use scripts/run_bot_matchmaking.sh. Extra arguments
-# go to lichess-bot:
+# go to lichess-bot. A copy already running is stopped after its current game.
 #
 #   scripts/run_bot.sh -u    first run: upgrade the account to a bot (permanent)
 #   scripts/run_bot.sh       every run after that
@@ -43,6 +43,28 @@ patch=lichess/lichess-bot.patch
 if ! git -C lichess-bot apply --reverse --check "../$patch" 2>/dev/null; then
     git -C lichess-bot apply "../$patch" ||
         echo "Warning: $patch does not apply to this lichess-bot; running without it." >&2
+fi
+# Lichess lets an account have one event stream at a time, so two copies of the
+# bot keep disconnecting each other. Stop a copy already running from this
+# checkout first; it finishes its current game before it quits.
+bot_dir=$(cd lichess-bot && pwd -P)
+running_bots() {
+    local pid
+    for pid in $(pgrep -u "$(id -u)" -f 'lichess-bot\.py' || true); do
+        # Without /proc (macOS) every lichess-bot of this user counts.
+        if [[ ! -d /proc || $(readlink "/proc/$pid/cwd" 2>/dev/null) == "$bot_dir" ]]; then
+            echo "$pid"
+        fi
+    done
+}
+old_bots=$(running_bots)
+if [[ -n $old_bots ]]; then
+    echo "Stopping the bot that is already running (pid $(echo $old_bots))."
+    echo "It finishes its current game first; press Ctrl-C to give up waiting."
+    kill -INT $old_bots
+    while [[ -n $(running_bots) ]]; do
+        sleep 2
+    done
 fi
 cp lichess/config.yml lichess-bot/config.yml
 if [[ ${STORMEFISH_MATCHMAKING:-0} == 1 ]]; then

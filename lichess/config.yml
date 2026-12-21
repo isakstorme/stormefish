@@ -19,6 +19,7 @@ engine:
     Move Overhead: 200      # ms lost to lag on every move
 
 abort_time: 30
+quit_after_all_games_finish: true # Ctrl-C lets the current game finish; press it twice to quit now
 move_overhead: 1000         # ms reserved for network lag
 
 challenge:
