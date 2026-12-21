@@ -23,6 +23,21 @@ cargo run --release --example play
 
 Then open <http://127.0.0.1:8123>.
 
+## Run it in a web browser
+
+Stormefish also compiles to WebAssembly, so a web page can run it without a
+server:
+
+```sh
+scripts/build_wasm.sh                 # target/wasm/stormefish.wasm and stormefish-worker.js
+scripts/build_wasm.sh ../site/play    # also copies both files there
+```
+
+The page talks to `stormefish-worker.js`, a Web Worker that runs the engine
+off the main thread. It answers the same questions as `examples/play.rs`: the
+position with its legal moves, and the engine's move. The browser version
+searches with one thread. See `wasm/src/lib.rs` for the interface.
+
 ## Use it in a chess program
 
 To analyse or play with Stormefish in Scid, En Croissant, Arena or another UCI
@@ -174,4 +189,7 @@ Stockfish must be installed for the games (`sudo apt install stockfish`).
 | `src/book.rs` | Opening book lookup |
 | `src/uci.rs` | UCI interface |
 | `src/main.rs` | Starts the engine |
+| `src/game.rs` | A game for a board page: position, legal moves and engine move as JSON |
+| `src/clock.rs` | A clock that also works in the browser |
+| `wasm/` | The WebAssembly build for web pages |
 | `src/bin/bookgen.rs` | Builds the book from a PGN |

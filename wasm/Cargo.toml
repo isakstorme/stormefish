@@ -1,0 +1,19 @@
+[package]
+name = "stormefish-wasm"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Stormefish compiled to WebAssembly for a board page in the browser"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+stormefish = { path = ".." }
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+opt-level = 3

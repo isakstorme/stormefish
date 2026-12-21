@@ -140,10 +140,35 @@ used elsewhere.
 - The book is used only with a clock or a fixed time per move, not for analysis
   to a fixed depth or an infinite search.
 
+### `src/game.rs`: a game for a board page
+
+Replays the moves of a game, given as comma-separated UCI moves, and answers
+with JSON: the position (FEN), whether the side to move is in check, the legal
+moves, the result with a short explanation (checkmate, stalemate, fifty-move
+rule, insufficient material, threefold repetition), and the moves in standard
+notation. `engine_json` gives the engine's move: from the book, or from a search
+of a fixed time. Both `examples/play.rs` and the WebAssembly build use it.
+
+### `src/clock.rs`: clock
+
+`Instant` is the standard library's, except in WebAssembly, which has no clock:
+there it calls `env.stormefish_now`, which the page provides (milliseconds from
+`performance.now()`). `entropy` varies the book's random choice in WebAssembly,
+where the standard library's random seed is fixed.
+
+### `wasm/`: WebAssembly build
+
+A small crate that compiles the engine for the browser, built by
+`scripts/build_wasm.sh`. It exports a plain string interface, so it needs no
+binding generator: the page writes the moves into memory from `input`, calls
+`state` or `engine`, and reads JSON of length `output_len`. A search blocks, so
+`stormefish-worker.js` runs it in a Web Worker. It uses one thread and a 32 MB
+table, and an 8 MB stack for the deep recursion of the search.
+
 ### `src/lib.rs`
 
-Exposes `book`, `eval`, `search`, `time` and `uci` so the binaries and examples
-can share them. `src/main.rs` is the engine program: it calls `uci::run`.
+Exposes `book`, `clock`, `eval`, `game`, `search`, `time` and `uci` so the
+binaries, examples and the WebAssembly build can share them. `src/main.rs` is the engine program: it calls `uci::run`.
 
 ## Tools
 

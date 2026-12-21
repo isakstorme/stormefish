@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use cozy_chess::util::display_uci_move;
 use cozy_chess::{
@@ -10,6 +10,7 @@ use cozy_chess::{
     get_knight_moves, get_pawn_attacks, get_rook_moves,
 };
 
+use crate::clock::Instant;
 use crate::eval::{PIECE_VALUE, ep_square, evaluate, insufficient_material};
 use crate::time::Limits;
 use crate::tt::{Bound, Entry, Table};

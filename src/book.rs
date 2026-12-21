@@ -64,7 +64,7 @@ impl Book {
             return None;
         }
         // RandomState is randomly seeded, which is all the randomness needed here.
-        let mut roll = RandomState::new().hash_one(0u8) % total;
+        let mut roll = RandomState::new().hash_one(crate::clock::entropy()) % total;
         moves.into_iter().find_map(|(mv, w)| {
             if roll < w {
                 return Some(mv);

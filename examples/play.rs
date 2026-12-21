@@ -8,70 +8,12 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use cozy_chess::util::{display_san_move, display_uci_move, parse_uci_move};
-use cozy_chess::{Board, GameStatus};
 use stormefish::book::Book;
-use stormefish::eval::insufficient_material;
-use stormefish::search::{Searcher, all_moves};
-use stormefish::time::Limits;
+use stormefish::game::replay;
+use stormefish::search::Searcher;
 
 const PAGE: &str = include_str!("play.html");
 const ADDRESS: &str = "127.0.0.1:8123";
-
-struct Game {
-    board: Board,
-    /// Hashes of all positions before the current one.
-    earlier: Vec<u64>,
-    sans: Vec<String>,
-}
-
-fn replay(moves: &str) -> Option<Game> {
-    let mut game = Game { board: Board::default(), earlier: Vec::new(), sans: Vec::new() };
-    for text in moves.split(',').filter(|m| !m.is_empty()) {
-        let mv = parse_uci_move(&game.board, text).ok().filter(|&m| game.board.is_legal(m))?;
-        game.sans.push(display_san_move(&game.board, mv).to_string());
-        game.earlier.push(game.board.hash_without_ep());
-        game.board.play(mv);
-    }
-    Some(game)
-}
-
-impl Game {
-    fn result(&self) -> (&'static str, &'static str) {
-        let key = self.board.hash_without_ep();
-        match self.board.status() {
-            GameStatus::Won if self.board.side_to_move() == cozy_chess::Color::White => {
-                ("0-1", "Checkmate, Black wins")
-            }
-            GameStatus::Won => ("1-0", "Checkmate, White wins"),
-            GameStatus::Drawn if all_moves(&self.board).is_empty() => {
-                ("1/2-1/2", "Draw by stalemate")
-            }
-            GameStatus::Drawn => ("1/2-1/2", "Draw by the fifty-move rule"),
-            _ if insufficient_material(&self.board) => ("1/2-1/2", "Draw, not enough material"),
-            _ if self.earlier.iter().filter(|&&k| k == key).count() >= 2 => {
-                ("1/2-1/2", "Draw by repetition")
-            }
-            _ => ("*", ""),
-        }
-    }
-
-    fn json(&self) -> String {
-        let quote = |items: Vec<String>| {
-            items.iter().map(|s| format!("\"{s}\"")).collect::<Vec<_>>().join(",")
-        };
-        let (result, text) = self.result();
-        let legal = if result == "*" { all_moves(&self.board) } else { Vec::new() };
-        let legal = legal.iter().map(|&m| display_uci_move(&self.board, m).to_string()).collect();
-        format!(
-            r#"{{"fen":"{}","check":{},"result":"{result}","text":"{text}","legal":[{}],"sans":[{}]}}"#,
-            self.board,
-            !self.board.checkers().is_empty(),
-            quote(legal),
-            quote(self.sans.clone())
-        )
-    }
-}
 
 fn handle(mut stream: TcpStream, searcher: &Mutex<Searcher>, book: &Book) -> std::io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(10)))?;
@@ -93,15 +35,9 @@ fn handle(mut stream: TcpStream, searcher: &Mutex<Searcher>, book: &Book) -> std
         ("/", _) => ("200 OK", "text/html; charset=utf-8", PAGE.to_owned()),
         ("/state", Some(game)) => ("200 OK", "application/json", game.json()),
         ("/engine", Some(game)) if game.result().0 == "*" => {
-            let ms = param("ms").parse::<u64>().unwrap_or(1000).clamp(10, 60_000);
-            let limits =
-                Limits { movetime: Some(Duration::from_millis(ms)), ..Default::default() };
-            let mv = book.pick(&game.board).or_else(|| {
-                let mut searcher = searcher.lock().unwrap();
-                searcher.search(&game.board, &game.earlier, &limits).map(|r| r.0)
-            });
-            let mv = mv.map(|m| display_uci_move(&game.board, m).to_string()).unwrap_or_default();
-            ("200 OK", "application/json", format!(r#"{{"move":"{mv}"}}"#))
+            let ms = param("ms").parse::<u64>().unwrap_or(1000);
+            let json = game.engine_json(&mut searcher.lock().unwrap(), book, ms);
+            ("200 OK", "application/json", json)
         }
         _ => ("404 Not Found", "text/plain", "not found".to_owned()),
     };
