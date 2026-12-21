@@ -1,7 +1,11 @@
-//! Static evaluation: tapered piece-square tables (PeSTO values) plus a
-//! bishop-pair bonus. Scores are centipawns from the side to move's view.
+//! Static evaluation: tapered piece-square tables (PeSTO values) plus pawn
+//! structure, mobility, rooks on open files, king safety and a bishop-pair
+//! bonus. Scores are centipawns from the side to move's view.
 
-use cozy_chess::{Board, Color, Piece, Rank, Square};
+use cozy_chess::{
+    BitBoard, Board, Color, File, Piece, Rank, Square, get_bishop_moves, get_king_moves,
+    get_knight_moves, get_rook_moves,
+};
 
 /// Piece values for exchange evaluation and move ordering.
 pub const PIECE_VALUE: [i32; 6] = [100, 320, 330, 500, 950, 20_000];
@@ -160,9 +164,149 @@ const fn build_table() -> [[[(i32, i32); 64]; 6]; 2] {
     table
 }
 
+// Extra terms, as (middlegame, endgame) pairs.
+/// Passed pawn bonus by rank, from the pawn's own side (index 1 = second rank).
+const PASSED: [(i32, i32); 8] =
+    [(0, 0), (0, 5), (0, 10), (5, 20), (20, 40), (40, 75), (60, 120), (0, 0)];
+const ISOLATED: (i32, i32) = (-8, -12);
+const DOUBLED: (i32, i32) = (-8, -20);
+/// Mobility per reachable square, and the number of squares worth nothing.
+const MOBILITY: [(i32, i32, u32); 4] = [(4, 4, 4), (5, 5, 6), (3, 6, 6), (1, 3, 12)];
+const ROOK_OPEN: (i32, i32) = (30, 10);
+const ROOK_SEMI_OPEN: (i32, i32) = (12, 8);
+/// Weight of each attacked square around the king, by attacking piece.
+const KING_ATTACK: [i32; 4] = [2, 2, 3, 5];
+const TEMPO: (i32, i32) = (10, 5);
+
+/// Penalty for attacks on the king zone, by accumulated attack weight.
+#[rustfmt::skip]
+const SAFETY: [i32; 64] = [
+      0,   0,   1,   2,   3,   5,   7,   9,  12,  15,  18,  22,  26,  30,  35,  39,
+     44,  50,  56,  62,  68,  75,  82,  85,  89,  97, 105, 113, 122, 131, 140, 150,
+    169, 180, 191, 202, 213, 225, 237, 248, 260, 272, 283, 295, 307, 319, 330, 342,
+    354, 366, 377, 389, 401, 412, 424, 436, 448, 459, 471, 483, 494, 500, 500, 500,
+];
+
+/// Squares in front of a pawn on its own and the adjacent files: the pawn is
+/// passed when no enemy pawn stands there.
+static PASSED_MASK: [[BitBoard; 64]; 2] = build_passed_masks();
+
+const fn build_passed_masks() -> [[BitBoard; 64]; 2] {
+    let mut masks = [[BitBoard::EMPTY; 64]; 2];
+    let mut sq = 0;
+    while sq < 64 {
+        let (file, rank) = (sq % 8, sq / 8);
+        let mut other = 0;
+        while other < 64 {
+            let (f, r) = (other % 8, other / 8);
+            if f + 1 >= file && f <= file + 1 {
+                if r > rank {
+                    masks[0][sq].0 |= 1 << other;
+                }
+                if r < rank {
+                    masks[1][sq].0 |= 1 << other;
+                }
+            }
+            other += 1;
+        }
+        sq += 1;
+    }
+    masks
+}
+
+fn pawn_attacks(pawns: BitBoard, color: Color) -> BitBoard {
+    let p = pawns.0;
+    let (not_a, not_h) = (!File::A.bitboard().0, !File::H.bitboard().0);
+    BitBoard(match color {
+        Color::White => ((p & not_a) << 7) | ((p & not_h) << 9),
+        Color::Black => ((p & not_a) >> 9) | ((p & not_h) >> 7),
+    })
+}
+
+fn distance(a: Square, b: Square) -> i32 {
+    let df = (a.file() as i32 - b.file() as i32).abs();
+    let dr = (a.rank() as i32 - b.rank() as i32).abs();
+    df.max(dr)
+}
+
+/// (middlegame, endgame) score of `color`'s pieces, beyond the tables.
+fn terms(board: &Board, color: Color) -> (i32, i32) {
+    let them = !color;
+    let occ = board.occupied();
+    let ours = board.colors(color);
+    let our_pawns = board.colored_pieces(color, Piece::Pawn);
+    let their_pawns = board.colored_pieces(them, Piece::Pawn);
+    let our_king = board.king(color);
+    let their_king = board.king(them);
+    let (mut mg, mut eg) = (0, 0);
+    let mut add = |(m, e): (i32, i32), n: i32| {
+        mg += m * n;
+        eg += e * n;
+    };
+
+    // Pawn structure.
+    for sq in our_pawns {
+        let file = sq.file();
+        let rank = sq.rank().relative_to(color) as usize;
+        if (our_pawns & file.adjacent()).is_empty() {
+            add(ISOLATED, 1);
+        }
+        if PASSED_MASK[color as usize][sq as usize].is_disjoint(their_pawns) {
+            let (mut m, mut e) = PASSED[rank];
+            let stop = sq.offset(0, if color == Color::White { 1 } else { -1 });
+            if occ.has(stop) {
+                m /= 2;
+                e /= 2;
+            }
+            // In the endgame the kings' distance to the pawn's path decides a lot.
+            e += (distance(their_king, stop) * 5 - distance(our_king, stop) * 2) * rank as i32 / 2;
+            add((m, e), 1);
+        }
+    }
+    for file in File::ALL {
+        let n = (our_pawns & file.bitboard()).len() as i32;
+        if n > 1 {
+            add(DOUBLED, n - 1);
+        }
+    }
+
+    // Mobility, rooks on open files and attacks on the enemy king.
+    let safe = !ours & !pawn_attacks(their_pawns, them);
+    let zone = get_king_moves(their_king) | their_king.bitboard();
+    let (mut attack, mut attackers) = (0, 0);
+    for (i, piece) in [Piece::Knight, Piece::Bishop, Piece::Rook, Piece::Queen].into_iter().enumerate() {
+        for sq in board.colored_pieces(color, piece) {
+            let moves = match piece {
+                Piece::Knight => get_knight_moves(sq),
+                Piece::Bishop => get_bishop_moves(sq, occ),
+                Piece::Rook => get_rook_moves(sq, occ),
+                _ => get_bishop_moves(sq, occ) | get_rook_moves(sq, occ),
+            };
+            let (m, e, free) = MOBILITY[i];
+            add((m, e), (moves & safe).len() as i32 - free as i32);
+            let hits = (moves & zone).len() as i32;
+            if hits > 0 {
+                attackers += 1;
+                attack += KING_ATTACK[i] * hits;
+            }
+            if piece == Piece::Rook {
+                let file = sq.file().bitboard();
+                if (file & our_pawns).is_empty() {
+                    add(if (file & their_pawns).is_empty() { ROOK_OPEN } else { ROOK_SEMI_OPEN }, 1);
+                }
+            }
+        }
+    }
+    // One attacker alone is rarely dangerous.
+    if attackers >= 2 && !board.colored_pieces(color, Piece::Queen).is_empty() {
+        mg += SAFETY[attack.min(63) as usize];
+    }
+    (mg, eg)
+}
+
 pub fn evaluate(board: &Board) -> i32 {
     let us = board.side_to_move();
-    let (mut mg, mut eg, mut phase) = (0, 0, 0);
+    let (mut mg, mut eg, mut phase) = (TEMPO.0, TEMPO.1, 0);
     for color in Color::ALL {
         let sign = if color == us { 1 } else { -1 };
         for piece in Piece::ALL {
@@ -178,6 +322,9 @@ pub fn evaluate(board: &Board) -> i32 {
             mg += sign * BISHOP_PAIR.0;
             eg += sign * BISHOP_PAIR.1;
         }
+        let (m, e) = terms(board, color);
+        mg += sign * m;
+        eg += sign * e;
     }
     let phase = phase.min(24);
     (mg * phase + eg * (24 - phase)) / 24
@@ -204,11 +351,53 @@ mod tests {
 
     #[test]
     fn symmetric_positions_are_balanced() {
-        assert_eq!(evaluate(&Board::default()), 0);
+        // Only the side to move's tempo bonus.
+        assert_eq!(evaluate(&Board::default()), TEMPO.0);
+        let flipped: Board = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1".parse().unwrap();
+        assert_eq!(evaluate(&flipped), TEMPO.0);
         let w: Board = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1".parse().unwrap();
         let b: Board = "4k3/4p3/8/8/8/8/8/4K3 b - - 0 1".parse().unwrap();
         assert_eq!(evaluate(&w), evaluate(&b));
         assert!(evaluate(&w) > 0);
+    }
+
+    #[test]
+    fn rewards_passed_pawns_and_punishes_weak_ones() {
+        let eval = |fen: &str| evaluate(&fen.parse().unwrap());
+        // A passed pawn beats a pawn blocked by an enemy pawn on the next file.
+        assert!(eval("4k3/8/8/8/3P4/8/8/4K3 w - - 0 1") > eval("4k3/8/2p5/8/3P4/8/8/4K3 w - - 0 1") + 100);
+        // Doubled pawns are worth less than two healthy ones.
+        assert!(eval("4k3/8/8/8/8/3P4/3P4/4K3 w - - 0 1") < eval("4k3/8/8/8/8/8/3PP3/4K3 w - - 0 1"));
+    }
+
+    /// The same position with colours swapped and the board flipped.
+    fn mirror(fen: &str) -> String {
+        let f: Vec<&str> = fen.split(' ').collect();
+        let swap = |t: &str| -> String {
+            t.chars().map(|c| if c.is_uppercase() { c.to_ascii_lowercase() } else { c.to_ascii_uppercase() }).collect()
+        };
+        let board: Vec<&str> = f[0].split('/').rev().collect();
+        let side = if f[1] == "w" { "b" } else { "w" };
+        let castling = if f[2] == "-" { "-".to_string() } else {
+            let c = swap(f[2]);
+            let mut v: Vec<char> = c.chars().collect();
+            v.sort_by_key(|c| (c.is_lowercase(), "KQkq".find(c.to_ascii_uppercase()).unwrap_or(0)));
+            v.into_iter().collect()
+        };
+        let ep = if f[3] == "-" { "-".to_string() } else {
+            format!("{}{}", &f[3][..1], if &f[3][1..] == "3" { "6" } else { "3" })
+        };
+        format!("{} {side} {castling} {ep} {} {}", swap(&board.join("/")), f[4], f[5])
+    }
+
+    #[test]
+    fn mirrored_positions_score_the_same() {
+        for line in include_str!("../puzzles/lichess.csv").lines().skip(1) {
+            let fen = line.split(',').nth(1).unwrap();
+            let a: Board = fen.parse().unwrap();
+            let b: Board = mirror(fen).parse().unwrap_or_else(|e| panic!("{fen}: {e:?}"));
+            assert_eq!(evaluate(&a), evaluate(&b), "{fen}");
+        }
     }
 
     #[test]

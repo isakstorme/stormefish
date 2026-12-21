@@ -33,6 +33,17 @@ if [[ -z $stockfish ]]; then
     exit 1
 fi
 
+# Stockfish ignores a UCI_Elo outside its range and plays at full or lowest
+# strength instead, which would make the result meaningless.
+read -r elo_min elo_max < <(printf 'uci\nquit\n' | "$stockfish" |
+    sed -nE 's/^option name UCI_Elo .* min ([0-9]+) max ([0-9]+).*/\1 \2/p')
+for level in $levels; do
+    if [[ -n ${elo_min:-} ]] && ((level < elo_min || level > elo_max)); then
+        echo "Stockfish only supports levels $elo_min to $elo_max, not $level" >&2
+        exit 2
+    fi
+done
+
 cargo build --release --quiet --bin stormefish --example match
 engine="target/release/stormefish;OwnBook=false"
 

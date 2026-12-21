@@ -1,7 +1,7 @@
 //! Iterative-deepening principal variation search.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use cozy_chess::util::display_uci_move;
@@ -61,17 +61,90 @@ enum Bound {
 
 #[derive(Clone, Copy)]
 struct Entry {
-    key: u64,
     mv: Option<Move>,
     score: i16,
     depth: i8,
     bound: Bound,
 }
 
-const EMPTY: Entry = Entry { key: 0, mv: None, score: 0, depth: -1, bound: Bound::Upper };
+impl Entry {
+    /// Packs the entry into 42 bits. Never zero, so an empty slot reads as empty.
+    fn pack(self) -> u64 {
+        let mv = self.mv.map_or(0, |m| {
+            let promo = m.promotion.map_or(0, |p| p as u64 + 1);
+            1 | (m.from as u64) << 1 | (m.to as u64) << 7 | promo << 13
+        });
+        let bound = match self.bound {
+            Bound::Exact => 1,
+            Bound::Lower => 2,
+            Bound::Upper => 3,
+        };
+        mv | (self.score as u16 as u64) << 16 | (self.depth as u8 as u64) << 32 | bound << 40
+    }
+
+    fn unpack(data: u64) -> Entry {
+        let mv = (data & 1 == 1).then(|| Move {
+            from: Square::index((data >> 1 & 63) as usize),
+            to: Square::index((data >> 7 & 63) as usize),
+            promotion: match data >> 13 & 7 {
+                0 => None,
+                p => Some(Piece::index(p as usize - 1)),
+            },
+        });
+        let bound = match data >> 40 & 3 {
+            1 => Bound::Exact,
+            2 => Bound::Lower,
+            _ => Bound::Upper,
+        };
+        Entry { mv, score: (data >> 16) as u16 as i16, depth: (data >> 32) as u8 as i8, bound }
+    }
+}
+
+/// Transposition table, shared by all search threads without locks. A slot
+/// holds the key XORed with the data, so a slot that two threads wrote at the
+/// same time fails the key check instead of giving another position's data.
+struct Table {
+    slots: Vec<[AtomicU64; 2]>,
+}
+
+impl Table {
+    fn new(mb: usize) -> Table {
+        let slots = (0..tt_len(mb)).map(|_| [AtomicU64::new(0), AtomicU64::new(0)]).collect();
+        Table { slots }
+    }
+
+    fn clear(&self) {
+        for slot in &self.slots {
+            slot[0].store(0, Ordering::Relaxed);
+            slot[1].store(0, Ordering::Relaxed);
+        }
+    }
+
+    fn slot(&self, key: u64) -> &[AtomicU64; 2] {
+        &self.slots[key as usize & (self.slots.len() - 1)]
+    }
+
+    fn load(&self, key: u64) -> Option<Entry> {
+        let slot = self.slot(key);
+        let data = slot[1].load(Ordering::Relaxed);
+        (data != 0 && slot[0].load(Ordering::Relaxed) ^ data == key).then(|| Entry::unpack(data))
+    }
+
+    fn store(&self, key: u64, entry: Entry) {
+        let slot = self.slot(key);
+        let data = entry.pack();
+        slot[0].store(key ^ data, Ordering::Relaxed);
+        slot[1].store(data, Ordering::Relaxed);
+    }
+}
 
 pub struct Searcher {
-    tt: Vec<Entry>,
+    tt: Arc<Table>,
+    /// Extra searchers that run alongside this one ("lazy SMP"): they search
+    /// the same position and help only by filling the shared table.
+    helpers: Vec<Searcher>,
+    /// Tells the helpers to stop when this searcher is done.
+    helper_stop: Arc<AtomicBool>,
     history: [[[i32; 64]; 64]; 2],
     killers: [[Option<Move>; 2]; MAX_PLY + 1],
     /// Position hashes of the game so far followed by the current search path.
@@ -89,7 +162,9 @@ pub struct Searcher {
 impl Searcher {
     pub fn new(hash_mb: usize, stop: Arc<AtomicBool>) -> Self {
         Self {
-            tt: vec![EMPTY; tt_len(hash_mb)],
+            tt: Arc::new(Table::new(hash_mb)),
+            helpers: Vec::new(),
+            helper_stop: Arc::default(),
             history: [[[0; 64]; 64]; 2],
             killers: [[None; 2]; MAX_PLY + 1],
             path: Vec::new(),
@@ -104,17 +179,55 @@ impl Searcher {
     }
 
     pub fn resize(&mut self, hash_mb: usize) {
-        self.tt = vec![EMPTY; tt_len(hash_mb)];
+        self.tt = Arc::new(Table::new(hash_mb));
+        for helper in &mut self.helpers {
+            helper.tt = self.tt.clone();
+        }
+    }
+
+    /// Searches with `threads` threads in total.
+    pub fn set_threads(&mut self, threads: usize) {
+        self.helpers = (1..threads.max(1))
+            .map(|_| {
+                let mut helper = Searcher::new(1, self.helper_stop.clone());
+                helper.tt = self.tt.clone();
+                helper
+            })
+            .collect();
     }
 
     pub fn new_game(&mut self) {
-        self.tt.fill(EMPTY);
+        self.tt.clear();
         self.history = [[[0; 64]; 64]; 2];
+        for helper in &mut self.helpers {
+            helper.history = [[[0; 64]; 64]; 2];
+        }
     }
 
     /// Finds the best move. `game` holds `hash_without_ep` of every earlier
     /// position in the game. Returns `None` only if there are no legal moves.
     pub fn search(&mut self, board: &Board, game: &[u64], limits: &Limits) -> Option<(Move, i32)> {
+        if self.helpers.is_empty() {
+            return self.search_alone(board, game, limits);
+        }
+        let mut helpers = std::mem::take(&mut self.helpers);
+        self.helper_stop.store(false, Ordering::Relaxed);
+        let result = std::thread::scope(|scope| {
+            for helper in &mut helpers {
+                std::thread::Builder::new()
+                    .stack_size(32 << 20)
+                    .spawn_scoped(scope, || helper.search_alone(board, game, &Limits::default()))
+                    .expect("failed to start a search thread");
+            }
+            let result = self.search_alone(board, game, limits);
+            self.helper_stop.store(true, Ordering::Relaxed);
+            result
+        });
+        self.helpers = helpers;
+        result
+    }
+
+    fn search_alone(&mut self, board: &Board, game: &[u64], limits: &Limits) -> Option<(Move, i32)> {
         let start = Instant::now();
         let (soft, hard) = limits.budget();
         self.deadline = hard.map(|t| start + t);
@@ -188,18 +301,13 @@ impl Searcher {
             let Some(mv) = next.filter(|&m| b.is_legal(m)) else { break };
             pv += &format!(" {}", display_uci_move(&b, mv));
             b.play_unchecked(mv);
-            let e = self.tt[self.slot(b.hash())];
-            next = if e.key == b.hash() { e.mv } else { None };
+            next = self.tt.load(b.hash()).and_then(|e| e.mv);
         }
         println!(
             "info depth {depth} score {score} nodes {} nps {nps} time {} pv{pv}",
             self.nodes,
             elapsed.as_millis()
         );
-    }
-
-    fn slot(&self, key: u64) -> usize {
-        key as usize & (self.tt.len() - 1)
     }
 
     fn out_of_time(&mut self) -> bool {
@@ -264,10 +372,8 @@ impl Searcher {
 
         let pv_node = beta - alpha > 1;
         let key = board.hash();
-        let slot = self.slot(key);
-        let entry = self.tt[slot];
         let mut tt_move = None;
-        if entry.key == key {
+        if let Some(entry) = self.tt.load(key) {
             tt_move = entry.mv;
             let s = from_tt(entry.score as i32, ply);
             if !pv_node
@@ -390,8 +496,7 @@ impl Searcher {
             return 0;
         }
 
-        self.tt[slot] = Entry {
-            key,
+        self.tt.store(key, Entry {
             mv: best_move.or(tt_move),
             score: to_tt(best, ply) as i16,
             depth: depth.min(127) as i8,
@@ -402,7 +507,7 @@ impl Searcher {
             } else {
                 Bound::Upper
             },
-        };
+        });
         best
     }
 
@@ -513,7 +618,7 @@ impl Searcher {
 }
 
 fn tt_len(mb: usize) -> usize {
-    let n = (mb.max(1) << 20) / size_of::<Entry>();
+    let n = (mb.max(1) << 20) / size_of::<[AtomicU64; 2]>();
     // Round down to a power of two so a mask can index the table.
     1 << n.ilog2()
 }
@@ -654,6 +759,33 @@ mod tests {
         // Queen and king versus king, mate in two.
         let (_, score) = run("7k/8/5K2/8/8/8/8/6Q1 w - - 0 1", 6);
         assert!(score >= MATE - 3, "{score}");
+    }
+
+    #[test]
+    fn table_entries_survive_packing() {
+        for mv in ["e2e4", "a7a8q", "h2h1n", "e1g1"] {
+            for (score, depth, bound) in [(0, 0, Bound::Exact), (-29_990, 127, Bound::Lower), (31_000, -1, Bound::Upper)] {
+                let e = Entry { mv: Some(mv.parse().unwrap()), score, depth, bound };
+                let u = Entry::unpack(e.pack());
+                assert_eq!((u.mv, u.score, u.depth), (e.mv, score, depth));
+                assert!(u.bound == bound);
+            }
+        }
+        let table = Table::new(1);
+        assert!(table.load(12345).is_none());
+        table.store(12345, Entry { mv: None, score: 7, depth: 3, bound: Bound::Exact });
+        assert_eq!(table.load(12345).unwrap().score, 7);
+        assert!(table.load(12345 + (1 << 40)).is_none());
+    }
+
+    #[test]
+    fn searches_with_several_threads() {
+        let mut s = Searcher::new(16, Arc::default());
+        s.set_threads(4);
+        let limits = Limits { depth: Some(6), ..Default::default() };
+        let board = "6k1/5ppp/8/8/8/8/8/R3K3 w - - 0 1".parse().unwrap();
+        let (mv, score) = s.search(&board, &[], &limits).unwrap();
+        assert_eq!((mv.to_string().as_str(), score), ("a1a8", MATE - 1));
     }
 
     #[test]

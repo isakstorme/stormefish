@@ -16,6 +16,7 @@ engine:
     offer_draw_enabled: true
   uci_options:
     Hash: 256
+    Threads: 4              # half of this machine's 8 cores
     Move Overhead: 200      # ms lost to lag on every move
 
 abort_time: 30

@@ -15,7 +15,7 @@ evaluation, depth and best line. These would make it more useful:
       move
 - [ ] **Analysis in the browser page:** evaluation bar and best lines in
       `examples/play.html`
-- [ ] **Multiple search threads:** deeper analysis in the same time, and a
+- [x] **Multiple search threads:** deeper analysis in the same time, and a
       stronger bot
 
 Start with the first three. Normal play should not change when MultiPV is off.
@@ -31,9 +31,9 @@ The bench command below can confirm that, so build it first.
       clear, instead of a fixed number of games
 - [ ] **`scripts/test_change.sh`:** compare a branch with `main` using the bench
       and a match, and print a summary for the commit message
-- [ ] **Tactical test suite:** count how many positions with a known best move are
+- [x] **Tactical test suite:** count how many positions with a known best move are
       solved
-- [ ] **Rating ladder:** estimate Elo against Stockfish at several strengths
+- [x] **Rating ladder:** estimate Elo against Stockfish at several strengths
 - [ ] **Checks on GitHub:** run the tests and bench on every pull request
 
 ## Playing strength
@@ -42,4 +42,4 @@ The bench command below can confirm that, so build it first.
       engine gets only about 1 ms per move below roughly 6 seconds. Find a better
       balance between strength and losing on time. Needs real time controls in
       the match runner to measure.
-- [ ] **Richer evaluation:** pawn structure, king safety and mobility
+- [x] **Richer evaluation:** pawn structure, king safety and mobility
