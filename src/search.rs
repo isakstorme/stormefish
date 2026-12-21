@@ -331,6 +331,14 @@ impl Searcher {
                 }
             }
 
+            // Moves that lose material by static exchange, at low depth.
+            if !pv_node && !in_check && !gives_check && i > 0 && depth <= 6 && best > -MATE_BOUND {
+                let margin = if quiet { -60 * depth } else { -100 * depth };
+                if see(board, mv) < margin {
+                    continue;
+                }
+            }
+
             let mut s;
             if i == 0 {
                 s = -self.pvs(&next, depth - 1, -beta, -alpha, ply + 1, true);
