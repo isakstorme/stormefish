@@ -278,6 +278,13 @@ impl Searcher {
         let us = board.side_to_move();
         let eval = evaluate(board);
         if !pv_node && !in_check && beta.abs() < MATE_BOUND {
+            // Razoring: so far behind that only captures could help.
+            if depth <= 2 && eval + 250 * depth <= alpha {
+                let q = self.quiesce(board, alpha, alpha + 1, ply);
+                if q <= alpha {
+                    return q;
+                }
+            }
             // Reverse futility: far enough ahead that a quiet move will hold beta.
             if depth <= 6 && eval - 80 * depth >= beta {
                 return eval;
