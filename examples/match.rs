@@ -4,7 +4,8 @@
 //!
 //! An engine is a path optionally followed by `;Name=Value` options, e.g.
 //! "stockfish;UCI_LimitStrength=true;UCI_Elo=1800". Each random opening is
-//! played twice with colours swapped.
+//! played twice with colours swapped. `Move Overhead` is set to 0 unless given,
+//! so each engine really gets the time per move.
 //!
 //! With `--sprt <elo0> <elo1>`, the match is a sequential probability ratio
 //! test of "A is elo0 stronger than B" against "A is elo1 stronger", with 5%
@@ -41,8 +42,21 @@ impl Uci {
         let output = BufReader::new(child.stdout.take().unwrap());
         let mut uci = Self { child, input, output };
         uci.send("uci");
-        uci.wait_for("uciok");
-        for (name, value) in parts.filter_map(|o| o.split_once('=')) {
+        let mut has_overhead = false;
+        loop {
+            let line = uci.wait_for("");
+            has_overhead |= line.starts_with("option name Move Overhead ");
+            if line.starts_with("uciok") {
+                break;
+            }
+        }
+        let options: Vec<(&str, &str)> = parts.filter_map(|o| o.split_once('=')).collect();
+        // `go movetime` is the whole time per move here; an engine's lag
+        // allowance would otherwise come out of it (50 ms of Stormefish's 100).
+        if has_overhead && !options.iter().any(|(name, _)| name.eq_ignore_ascii_case("Move Overhead")) {
+            uci.send("setoption name Move Overhead value 0");
+        }
+        for (name, value) in options {
             uci.send(&format!("setoption name {name} value {value}"));
         }
         uci
