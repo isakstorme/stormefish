@@ -84,6 +84,10 @@ after its current game: two copies on one account keep disconnecting each other.
 Edit `lichess/config.yml` to change which challenges it accepts, then restart the
 bot.
 
+With 7 or fewer pieces on the board, the bot plays the move from Lichess's online
+endgame tablebase instead of searching, as long as it has at least 10 seconds
+left. This is set under `online_moves:` in `lichess/config.yml`.
+
 ### Challenging other bots
 
 `scripts/run_bot.sh` only accepts challenges. To also have it challenge other

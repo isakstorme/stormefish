@@ -11,6 +11,13 @@ engine:
   ponder: false             # not supported by the engine yet
   polyglot:
     enabled: false          # the opening book is built into the engine
+  online_moves:
+    online_egtb:            # Lichess's tablebase plays perfectly with 7 or fewer pieces
+      enabled: true
+      source: "lichess"
+      max_pieces: 7
+      min_time: 10          # seconds left on the clock; below this the engine moves
+      move_quality: "best"
   draw_or_resign:
     resign_enabled: false
     offer_draw_enabled: true
