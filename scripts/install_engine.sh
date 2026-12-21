@@ -2,7 +2,8 @@
 # Builds Stormefish and installs it as a standalone engine for chess programs
 # such as Scid, En Croissant or Arena:
 #
-#   scripts/install_engine.sh             installs bin/stormefish in this project
+#   scripts/install_engine.sh             asks where to install; Enter picks
+#                                         bin/stormefish in this project
 #   scripts/install_engine.sh <directory> installs <directory>/stormefish
 #
 # Point the chess program at the installed file once; running this again
@@ -12,10 +13,21 @@
 set -euo pipefail
 project=$(cd "$(dirname "$0")/.." && pwd -P)
 
-# A directory given on the command line is relative to where you are; the
-# default bin/ (ignored by git) is in the project. Chess programs need the
-# absolute path.
-dest_dir=${1:-$project/bin}
+# The default bin/ is in the project and ignored by git. Another directory,
+# given on the command line or typed at the prompt, is relative to where you
+# are. Chess programs need the absolute path.
+default_dir=$project/bin
+if [[ $# -gt 0 ]]; then
+    dest_dir=$1
+elif [[ -t 0 ]]; then
+    read -rp "Install the engine in which directory? [$default_dir] " dest_dir
+    dest_dir=${dest_dir:-$default_dir}
+    if [[ $dest_dir == "~" || $dest_dir == "~/"* ]]; then
+        dest_dir=$HOME${dest_dir:1}
+    fi
+else
+    dest_dir=$default_dir
+fi
 mkdir -p "$dest_dir"
 dest_dir=$(cd "$dest_dir" && pwd -P)
 cd "$project"

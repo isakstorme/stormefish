@@ -29,9 +29,12 @@ To analyse or play with Stormefish in Scid, En Croissant, Arena or another UCI
 chess program, install it as a standalone engine:
 
 ```sh
-scripts/install_engine.sh             # installs bin/stormefish in this project
-scripts/install_engine.sh ~/engines   # or into another directory
+scripts/install_engine.sh
 ```
+
+It asks where to put the engine; press Enter for `bin/stormefish` in this
+project, or type another directory. `scripts/install_engine.sh ~/engines`
+installs into a directory without asking.
 
 Then add the installed file as a UCI engine in the chess program. Run the script
 again to update it. It builds in `target/install`, so a running Lichess bot keeps
