@@ -12,7 +12,8 @@ use cozy_chess::util::{display_san_move, display_uci_move, parse_uci_move};
 use cozy_chess::{Board, GameStatus};
 use stormefish::book::Book;
 use stormefish::eval::insufficient_material;
-use stormefish::search::{Limits, Searcher, all_moves};
+use stormefish::search::{Searcher, all_moves};
+use stormefish::time::Limits;
 
 const PAGE: &str = include_str!("play.html");
 const ADDRESS: &str = "127.0.0.1:8123";

@@ -1,7 +1,7 @@
 //! Iterative-deepening principal variation search.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use cozy_chess::util::display_uci_move;
@@ -11,132 +11,14 @@ use cozy_chess::{
 };
 
 use crate::eval::{PIECE_VALUE, ep_square, evaluate, insufficient_material};
+use crate::time::Limits;
+use crate::tt::{Bound, Entry, Table};
 
 pub const MATE: i32 = 30_000;
 const INF: i32 = 31_000;
 /// Scores beyond this are "mate in n".
 const MATE_BOUND: i32 = MATE - 1_000;
 const MAX_PLY: usize = 120;
-
-#[derive(Clone, Debug, Default)]
-pub struct Limits {
-    pub depth: Option<i32>,
-    pub nodes: Option<u64>,
-    pub movetime: Option<Duration>,
-    /// Remaining clock time and increment for the side to move.
-    pub clock: Option<(Duration, Duration)>,
-    pub moves_to_go: Option<u32>,
-    pub overhead: Duration,
-}
-
-impl Limits {
-    /// (soft, hard) limits: don't start a new iteration after `soft`, abort at `hard`.
-    fn budget(&self) -> (Option<Duration>, Option<Duration>) {
-        if let Some(t) = self.movetime {
-            let t = t.saturating_sub(self.overhead).max(Duration::from_millis(1));
-            return (Some(t), Some(t));
-        }
-        let Some((time, inc)) = self.clock else {
-            return (None, None);
-        };
-        let moves = self.moves_to_go.unwrap_or(30).clamp(1, 30);
-        // Every future move costs overhead too, so set aside whatever the
-        // increment will not pay back. Otherwise lag alone loses fast games.
-        let reserve = self.overhead + self.overhead.saturating_sub(inc) * moves;
-        let time = time.saturating_sub(reserve).max(Duration::from_millis(1));
-        let target = time / moves + inc * 3 / 4;
-        // Never plan to spend more than a quarter of the clock on one move,
-        // unless the time control is about to be reached.
-        let cap = if moves <= 3 { time * 3 / 4 / moves } else { time / 4 };
-        ((target * 3 / 5).min(cap).into(), (target * 3).min(cap).into())
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Bound {
-    Exact,
-    Lower,
-    Upper,
-}
-
-#[derive(Clone, Copy)]
-struct Entry {
-    mv: Option<Move>,
-    score: i16,
-    depth: i8,
-    bound: Bound,
-}
-
-impl Entry {
-    /// Packs the entry into 42 bits. Never zero, so an empty slot reads as empty.
-    fn pack(self) -> u64 {
-        let mv = self.mv.map_or(0, |m| {
-            let promo = m.promotion.map_or(0, |p| p as u64 + 1);
-            1 | (m.from as u64) << 1 | (m.to as u64) << 7 | promo << 13
-        });
-        let bound = match self.bound {
-            Bound::Exact => 1,
-            Bound::Lower => 2,
-            Bound::Upper => 3,
-        };
-        mv | (self.score as u16 as u64) << 16 | (self.depth as u8 as u64) << 32 | bound << 40
-    }
-
-    fn unpack(data: u64) -> Entry {
-        let mv = (data & 1 == 1).then(|| Move {
-            from: Square::index((data >> 1 & 63) as usize),
-            to: Square::index((data >> 7 & 63) as usize),
-            promotion: match data >> 13 & 7 {
-                0 => None,
-                p => Some(Piece::index(p as usize - 1)),
-            },
-        });
-        let bound = match data >> 40 & 3 {
-            1 => Bound::Exact,
-            2 => Bound::Lower,
-            _ => Bound::Upper,
-        };
-        Entry { mv, score: (data >> 16) as u16 as i16, depth: (data >> 32) as u8 as i8, bound }
-    }
-}
-
-/// Transposition table, shared by all search threads without locks. A slot
-/// holds the key XORed with the data, so a slot that two threads wrote at the
-/// same time fails the key check instead of giving another position's data.
-struct Table {
-    slots: Vec<[AtomicU64; 2]>,
-}
-
-impl Table {
-    fn new(mb: usize) -> Table {
-        let slots = (0..tt_len(mb)).map(|_| [AtomicU64::new(0), AtomicU64::new(0)]).collect();
-        Table { slots }
-    }
-
-    fn clear(&self) {
-        for slot in &self.slots {
-            slot[0].store(0, Ordering::Relaxed);
-            slot[1].store(0, Ordering::Relaxed);
-        }
-    }
-
-    fn slot(&self, key: u64) -> &[AtomicU64; 2] {
-        &self.slots[key as usize & (self.slots.len() - 1)]
-    }
-
-    fn load(&self, key: u64) -> Option<Entry> {
-        let slot = self.slot(key);
-        let data = slot[1].load(Ordering::Relaxed);
-        (data != 0 && slot[0].load(Ordering::Relaxed) ^ data == key).then(|| Entry::unpack(data))
-    }
-
-    fn store(&self, key: u64, entry: Entry) {
-        let slot = self.slot(key);
-        let data = entry.pack();
-        slot[0].store(key ^ data, Ordering::Relaxed);
-        slot[1].store(data, Ordering::Relaxed);
-    }
-}
 
 pub struct Searcher {
     tt: Arc<Table>,
@@ -617,12 +499,6 @@ impl Searcher {
     }
 }
 
-fn tt_len(mb: usize) -> usize {
-    let n = (mb.max(1) << 20) / size_of::<[AtomicU64; 2]>();
-    // Round down to a power of two so a mask can index the table.
-    1 << n.ilog2()
-}
-
 fn to_tt(score: i32, ply: usize) -> i32 {
     match score {
         s if s > MATE_BOUND => s + ply as i32,
@@ -762,23 +638,6 @@ mod tests {
     }
 
     #[test]
-    fn table_entries_survive_packing() {
-        for mv in ["e2e4", "a7a8q", "h2h1n", "e1g1"] {
-            for (score, depth, bound) in [(0, 0, Bound::Exact), (-29_990, 127, Bound::Lower), (31_000, -1, Bound::Upper)] {
-                let e = Entry { mv: Some(mv.parse().unwrap()), score, depth, bound };
-                let u = Entry::unpack(e.pack());
-                assert_eq!((u.mv, u.score, u.depth), (e.mv, score, depth));
-                assert!(u.bound == bound);
-            }
-        }
-        let table = Table::new(1);
-        assert!(table.load(12345).is_none());
-        table.store(12345, Entry { mv: None, score: 7, depth: 3, bound: Bound::Exact });
-        assert_eq!(table.load(12345).unwrap().score, 7);
-        assert!(table.load(12345 + (1 << 40)).is_none());
-    }
-
-    #[test]
     fn searches_with_several_threads() {
         let mut s = Searcher::new(16, Arc::default());
         s.set_threads(4);
@@ -823,33 +682,4 @@ mod tests {
         assert!(!s.is_repetition(&board));
     }
 
-    #[test]
-    fn reserves_time_for_lag_without_increment() {
-        let hard = |ms: u64, inc: u64| {
-            let limits = Limits {
-                clock: Some((Duration::from_millis(ms), Duration::from_millis(inc))),
-                overhead: Duration::from_millis(200),
-                ..Default::default()
-            };
-            limits.budget().1.unwrap()
-        };
-        assert!(hard(5_000, 0) <= Duration::from_millis(1));
-        assert!(hard(5_000, 1_000) >= Duration::from_millis(500));
-    }
-
-    #[test]
-    fn clock_budget_never_exceeds_remaining_time() {
-        for ms in [1u64, 50, 500, 10_000, 600_000] {
-            for inc in [0u64, 1000, 30_000] {
-                let limits = Limits {
-                    clock: Some((Duration::from_millis(ms), Duration::from_millis(inc))),
-                    overhead: Duration::from_millis(50),
-                    ..Default::default()
-                };
-                let (soft, hard) = limits.budget();
-                assert!(soft <= hard);
-                assert!(hard.unwrap() <= Duration::from_millis(ms));
-            }
-        }
-    }
 }
