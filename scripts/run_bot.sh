@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Runs Stormefish on Lichess. Extra arguments go to lichess-bot:
+# Runs Stormefish on Lichess. It accepts challenges but sends none; to have it
+# challenge other bots too, use scripts/run_bot_matchmaking.sh. Extra arguments
+# go to lichess-bot:
 #
 #   scripts/run_bot.sh -u    first run: upgrade the account to a bot (permanent)
 #   scripts/run_bot.sh       every run after that
@@ -43,6 +45,14 @@ if ! git -C lichess-bot apply --reverse --check "../$patch" 2>/dev/null; then
         echo "Warning: $patch does not apply to this lichess-bot; running without it." >&2
 fi
 cp lichess/config.yml lichess-bot/config.yml
+if [[ ${STORMEFISH_MATCHMAKING:-0} == 1 ]]; then
+    sed -i 's/^\(  allow_matchmaking:\) false/\1 true/' lichess-bot/config.yml
+    if ! grep -q '^  allow_matchmaking: true' lichess-bot/config.yml; then
+        echo "Could not turn on matchmaking in lichess-bot/config.yml" >&2
+        exit 1
+    fi
+    echo "Matchmaking on: Stormefish will challenge other bots when idle."
+fi
 LICHESS_BOT_TOKEN=$(<"$token_file")
 export LICHESS_BOT_TOKEN
 cd lichess-bot
