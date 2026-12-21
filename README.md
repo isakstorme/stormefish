@@ -21,8 +21,25 @@ cargo test --release
 cargo run --release --example play
 ```
 
-Then open <http://127.0.0.1:8123>. To use a chess GUI instead, add
-`target/release/stormefish` as a UCI engine.
+Then open <http://127.0.0.1:8123>.
+
+## Use it in a chess program
+
+To analyse or play with Stormefish in Scid, En Croissant, Arena or another UCI
+chess program, install it as a standalone engine:
+
+```sh
+scripts/install_engine.sh
+```
+
+It asks where to put the engine; press Enter for `bin/stormefish` in this
+project, or type another directory. `scripts/install_engine.sh ~/engines`
+installs into a directory without asking.
+
+Then add the installed file as a UCI engine in the chess program. Run the script
+again to update it. It builds in `target/install`, so a running Lichess bot keeps
+its engine. Infinite analysis works; the opening book is only used in timed
+games.
 
 ## Opening book
 
