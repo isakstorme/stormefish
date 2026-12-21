@@ -29,7 +29,7 @@ To analyse or play with Stormefish in Scid, En Croissant, Arena or another UCI
 chess program, install it as a standalone engine:
 
 ```sh
-scripts/install_engine.sh             # installs ~/.local/bin/stormefish
+scripts/install_engine.sh             # installs bin/stormefish in this project
 scripts/install_engine.sh ~/engines   # or into another directory
 ```
 

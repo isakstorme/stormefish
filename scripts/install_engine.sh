@@ -2,7 +2,7 @@
 # Builds Stormefish and installs it as a standalone engine for chess programs
 # such as Scid, En Croissant or Arena:
 #
-#   scripts/install_engine.sh             installs ~/.local/bin/stormefish
+#   scripts/install_engine.sh             installs bin/stormefish in this project
 #   scripts/install_engine.sh <directory> installs <directory>/stormefish
 #
 # Point the chess program at the installed file once; running this again
@@ -10,9 +10,15 @@
 # target directory, so the bot's target/release/stormefish is left alone, and
 # it is tuned for this computer's processor.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+project=$(cd "$(dirname "$0")/.." && pwd -P)
 
-dest_dir=${1:-$HOME/.local/bin}
+# A directory given on the command line is relative to where you are; the
+# default bin/ (ignored by git) is in the project. Chess programs need the
+# absolute path.
+dest_dir=${1:-$project/bin}
+mkdir -p "$dest_dir"
+dest_dir=$(cd "$dest_dir" && pwd -P)
+cd "$project"
 dest=$dest_dir/stormefish
 build_dir=target/install
 
@@ -25,7 +31,6 @@ printf 'uci\nquit\n' | "$binary" | grep -q '^uciok' || {
     exit 1
 }
 
-mkdir -p "$dest_dir"
 # Copy then rename, so a chess program using the old file is not disturbed.
 cp "$binary" "$dest.new"
 mv -f "$dest.new" "$dest"
