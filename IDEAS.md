@@ -21,6 +21,19 @@ evaluation, depth and best line. These would make it more useful:
 Start with the first three. Normal play should not change when MultiPV is off.
 The bench command below can confirm that, so build it first.
 
+## Documentation
+
+- [ ] **Technical specification:** a document, beyond `OVERVIEW.md`, detailed
+      enough to rebuild an engine that plays the same moves. For every component
+      the exact algorithm, order of operations, formulas and constants, with
+      pseudocode where prose is ambiguous. Most detail for the search (move
+      loop, every pruning, reduction and extension rule with its conditions,
+      move ordering scores, table packing and replacement, time budget) and the
+      evaluation (every term, its weights, tapering, and how scores combine).
+      Check it by comparing a few hand-worked positions with the engine's
+      output, and keep it in step with the code: a search or evaluation change
+      updates the specification in the same pull request.
+
 ## Testbench
 
 - [ ] **Bench command:** `stormefish bench` searches fixed positions and prints
@@ -35,6 +48,20 @@ The bench command below can confirm that, so build it first.
       solved
 - [x] **Rating ladder:** estimate Elo against Stockfish at several strengths
 - [ ] **Checks on GitHub:** run the tests and bench on every pull request
+- [ ] **Test dashboard:** a local web page (like `examples/play.rs`) that shows
+      running and finished tests: for each candidate the games played, score,
+      Elo with its interval, and the SPRT LLR over time against its bounds, plus
+      the queue of tests waiting. The match tool would write its progress to a
+      file the page reads. Afterwards, the history of all tests and their
+      verdicts in one place.
+- [ ] **Opening suite for `examples/match.rs`:** a fixed file of a few thousand
+      realistic openings, read with `--openings <file>`, instead of eight random
+      moves (which give unrealistic positions, are filtered by our own
+      evaluation and differ every run). Build it from the Lichess game database,
+      which is CC0: positions after 8 to 12 moves of strong players' games,
+      without duplicates, kept when Stockfish finds them balanced. A second,
+      slightly unbalanced set (one side about +0.8 to +1.2) gives fewer draws, so
+      SPRT decides in fewer games. Keep random openings as the default.
 
 ## Playing strength
 
@@ -43,6 +70,57 @@ The bench command below can confirm that, so build it first.
       balance between strength and losing on time. Needs real time controls in
       the match runner to measure.
 - [x] **Richer evaluation:** pawn structure, king safety and mobility
+
+- [ ] **Own move generation:** replace the cozy-chess library with our own board
+      representation and move generator (bitboards with magic or PEXT lookups
+      for sliding pieces). Makes the engine fully self-written and allows
+      things the library does not offer: staged move generation (table move
+      first, then captures, then quiets, generating only what is needed),
+      incremental evaluation updated as moves are made, and pseudo-legal moves
+      checked for legality only when searched. Verify with perft against known
+      node counts for standard test positions, and compare speed with the
+      bench. cozy-chess is already fast, so the gain comes mostly from those
+      extra possibilities, not from generating moves faster.
+
+### Tested and left out
+
+SPRT [0, 10] against `main` at 50 ms per move, 1 thread, `Move Overhead` 0
+(2026-12-21). Worth trying again only in a different form, or once the engine
+has changed a lot:
+
+- **Counter-move heuristic** (the quiet move that last refuted the opponent's
+  move, ordered after the killers): about +2 Elo after 3,600 games, stopped
+  undecided. Cut nodes at fixed depth by 6%, but did not win games.
+- **Adaptive null move reduction** (`+ min((eval - beta) / 200, 3)`): -11 Elo
+  (95% -27 to +5), rejected after 1,240 games.
+- **Depth-preferred table replacement with ageing** (keep an entry from the
+  current search unless the new one is exact or at most two plies shallower):
+  -5 Elo (95% -18 to +9), rejected after 1,794 games.
+- **History-based late move reductions** (`r -= history / 4096`, so up to
+  about two plies less for quiet moves with a good history and more for bad
+  ones): about -1 Elo after 1,500 games, stopped undecided.
+- **Passed pawn terms** (free path, protected passer, rook behind, unstoppable
+  passer): none better than `main` in 400 games each.
+
+Not tested yet: using the table score in place of the static evaluation for
+pruning decisions (written, but there was no time left to test it), and
+continuation history for move ordering.
+
+### Search extensions
+
+The search extends checks by one ply, and quiescence search follows captures
+past the horizon. These extensions are missing; test each with SPRT against
+`main`:
+
+- [ ] **Singular extensions:** when the table move is much better than every
+      other move (a reduced search excluding it fails low), search it one ply
+      deeper. The largest gain of these in strong engines, but needs a search
+      with an excluded move and careful tuning.
+- [ ] **Passed pawn push extension:** extend pawn moves to the seventh rank.
+- [ ] **One-reply extension:** extend when the side to move has a single legal
+      move.
+- [ ] **Recapture extension:** extend a recapture on the square just captured
+      on. Mostly made unnecessary by quiescence search and SEE, so expect little.
 
 ## Code layout
 
