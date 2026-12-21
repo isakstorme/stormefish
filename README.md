@@ -167,8 +167,11 @@ Stockfish must be installed for the games (`sudo apt install stockfish`).
 
 | Path | Purpose |
 | --- | --- |
-| `src/search.rs` | Search, move ordering, time management |
+| `src/search.rs` | Search and move ordering |
+| `src/time.rs` | Time management: how long to think |
+| `src/tt.rs` | Transposition table |
 | `src/eval.rs` | Position evaluation |
 | `src/book.rs` | Opening book lookup |
-| `src/main.rs` | UCI interface |
+| `src/uci.rs` | UCI interface |
+| `src/main.rs` | Starts the engine |
 | `src/bin/bookgen.rs` | Builds the book from a PGN |

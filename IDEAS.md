@@ -50,12 +50,12 @@ Moves only: play must not change. Confirm with the bench, the same moves and nod
 counts before and after, so no match is needed. Do it when no engine change is
 waiting in another branch, to avoid conflicts.
 
-- [ ] **`src/time.rs`:** move `Limits` and `budget()` (how long to think, given
+- [x] **`src/time.rs`:** move `Limits` and `budget()` (how long to think, given
       the clock) out of `src/search.rs`. The stop check during a search
       (`out_of_time`) stays in the search.
-- [ ] **`src/tt.rs`:** move the transposition table (`Entry`, `Table`, packing)
+- [x] **`src/tt.rs`:** move the transposition table (`Entry`, `Table`, packing)
       out of `src/search.rs`.
-- [ ] **`src/uci.rs`:** move the UCI protocol out of `src/main.rs`, including the
+- [x] **`src/uci.rs`:** move the UCI protocol out of `src/main.rs`, including the
       choice between book and search and the "out of book" message.
 - [ ] **`examples/match.rs` and `Move Overhead`:** it sends `go movetime`, and the
       engine subtracts its default 50 ms overhead, so "100 ms per move" is really

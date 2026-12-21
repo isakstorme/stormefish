@@ -13,7 +13,8 @@ use std::time::Duration;
 
 use cozy_chess::util::{display_uci_move, parse_uci_move};
 use cozy_chess::{Board, GameStatus};
-use stormefish::search::{Limits, Searcher};
+use stormefish::search::Searcher;
+use stormefish::time::Limits;
 
 struct Puzzle<'a> {
     id: &'a str,

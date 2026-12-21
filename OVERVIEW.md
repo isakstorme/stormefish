@@ -5,11 +5,12 @@ everyday commands, see [README.md](README.md).
 
 ## How a move is made
 
-1. `src/main.rs` reads UCI commands and keeps track of the position and the
-   earlier positions of the game.
+1. `src/uci.rs` reads UCI commands and keeps track of the position and the
+   earlier positions of the game. `src/main.rs` only starts it.
 2. On `go`, it looks the position up in the opening book (`src/book.rs`). If the
    position is there, a book move is played at once.
-3. Otherwise it starts a search (`src/search.rs`) on a separate thread.
+3. Otherwise it starts a search (`src/search.rs`) on a separate thread, with a
+   time budget from `src/time.rs`.
 4. The search looks ahead through possible moves and scores the resulting
    positions with `src/eval.rs`.
 5. The best move is printed as `bestmove`.
@@ -36,7 +37,7 @@ the helpers stop when it is done. In tests, 4 threads beat 1 thread by about
 | Iterative deepening | Searches to depth 1, 2, 3 and so on (at most 100), so a move is always ready when time runs out. |
 | Principal variation search | Alpha-beta in negamax form. The first move gets the full window; the rest get a null window, and are searched again if they turn out better than expected. |
 | Aspiration windows | From depth 5, starts with a window of ±25 centipawns around the previous score and widens it when the score falls outside. |
-| Transposition table | Remembers the result and best move of positions already searched, keyed by Zobrist hash. New entries always replace old ones. The size is a power of two. Shared by all threads without locks: each entry is packed into one 64-bit word and stored next to the key XORed with that word, so an entry that two threads wrote at once fails the key check. |
+| Transposition table | Remembers the result and best move of positions already searched (`src/tt.rs`, below). |
 | Quiescence search | At depth 0, continues with captures and queen promotions until the position is calm. When in check, it searches every move. |
 | Mate scores | Counted by distance from the root, so shorter mates are preferred. Mate distance pruning skips lines that cannot beat a mate already found. |
 | Draw detection | Repetition, the fifty-move rule and insufficient material. A single repetition already counts as a draw inside the search. |
@@ -69,13 +70,26 @@ order is:
 Static exchange evaluation (SEE) decides whether a capture loses material. It
 plays out all recaptures on the target square, least valuable piece first.
 
-**Time management.** `Limits::budget` gives a soft limit (do not start another
+**Stopping.** The search checks the deadline from `src/time.rs` every 1,024
+nodes. When playing on a clock, it also stops early if there is only one legal
+move or it has found a mate that deeper search cannot improve.
+
+### `src/time.rs`: time management
+
+`Limits` holds what a `go` command asked for: depth, nodes, time per move or the
+clock. `Limits::budget` turns that into a soft limit (do not start another
 iteration) and a hard limit (stop immediately). It plans for 30 more moves unless
 told otherwise, adds three quarters of the increment, and normally never plans
 more than a quarter of the clock for one move. It also sets aside time for lag
-on every remaining move that the increment does not cover. When playing on a
-clock, the search also stops early if there is only one legal move or it has
-found a mate that deeper search cannot improve.
+on every remaining move that the increment does not cover.
+
+### `src/tt.rs`: transposition table
+
+Remembers the result and best move of positions already searched, keyed by
+Zobrist hash. New entries always replace old ones. The size is a power of two.
+Shared by all threads without locks: each entry is packed into one 64-bit word
+and stored next to the key XORed with that word, so an entry that two threads
+wrote at once fails the key check.
 
 ### `src/eval.rs`: evaluation
 
@@ -115,7 +129,7 @@ used elsewhere.
 - Picks by **weighted random choice**: a move played twice as often is picked
   twice as often.
 
-### `src/main.rs`: UCI interface
+### `src/uci.rs`: UCI interface
 
 - Reads commands from standard input: `uci`, `isready`, `ucinewgame`,
   `setoption`, `position`, `go`, `stop` and `quit`.
@@ -128,7 +142,8 @@ used elsewhere.
 
 ### `src/lib.rs`
 
-Exposes `book`, `eval` and `search` so the binaries and examples can share them.
+Exposes `book`, `eval`, `search`, `time` and `uci` so the binaries and examples
+can share them. `src/main.rs` is the engine program: it calls `uci::run`.
 
 ## Tools
 
