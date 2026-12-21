@@ -122,6 +122,26 @@ past the horizon. These extensions are missing; test each with SPRT against
 - [ ] **Recapture extension:** extend a recapture on the square just captured
       on. Mostly made unnecessary by quiescence search and SEE, so expect little.
 
+### Draw rules
+
+Exact rules matter little for strength (no match would show these), but they
+make the search's draws match the game's.
+
+- [ ] **En passant in repetitions:** the search compares positions with
+  `hash_without_ep`, so it ignores en passant. A position where an en passant
+  capture was possible then counts as repeated when it comes back without it,
+  one occurrence early. Using `hash()` instead would be worse: cozy-chess records
+  the en passant square after every double pawn push, even when no pawn can
+  capture, so real repetitions would be missed. The exact rule, as in
+  Stockfish's `do_move`: count the en passant file only if a legal en passant
+  capture exists (an enemy pawn attacks the square, the push gives no
+  discovered check, and the capturing pawn is not pinned).
+- [ ] **Bishops on the same colour:** `insufficient_material` only knows king
+  against king with at most one minor piece. King and bishop against king and
+  bishop, with both bishops on squares of the same colour, can never be
+  checkmate either, and Lichess calls it a draw at once (as it does with any
+  number of bishops, all on one colour, and no other pieces).
+
 ## Code layout
 
 Moves only: play must not change. Confirm with the bench, the same moves and node
