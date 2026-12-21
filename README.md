@@ -82,6 +82,19 @@ connected. Press Ctrl-C to stop it. To use a different token, delete
 Edit `lichess/config.yml` to change which challenges it accepts, then restart the
 bot.
 
+### Challenging other bots
+
+`scripts/run_bot.sh` only accepts challenges. To also have it challenge other
+bots when it has been idle for five minutes, start it with:
+
+```sh
+scripts/run_bot_matchmaking.sh
+```
+
+The challenges it sends are set under `matchmaking:` in `lichess/config.yml`.
+Lichess allows a bot 100 games a day against other bots, so lichess-bot warns
+about this at startup.
+
 ## Measuring strength
 
 `examples/match.rs` plays two UCI engines against each other from random openings:

@@ -41,5 +41,21 @@ greeting:
   hello: "Hi! I'm {me}, a chess engine written in Rust. Good luck! Source: https://github.com/isakstorme/stormefish"
   goodbye: "Good game!"
 
+# Challenging other bots. scripts/run_bot.sh leaves this off;
+# scripts/run_bot_matchmaking.sh turns it on.
 matchmaking:
-  allow_matchmaking: false  # true lets it challenge other bots by itself
+  allow_matchmaking: false  # set by the scripts above; leave it false here
+  challenge_timeout: 5      # minutes idle before it challenges a bot; Lichess allows 100 bot games a day
+  challenge_initial_time:   # seconds, picked at random
+    - 60
+    - 180
+    - 300
+  challenge_increment:      # seconds, picked at random
+    - 0
+    - 1
+    - 2
+  challenge_mode: rated
+  challenge_variant: standard
+  opponent_rating_difference: 300
+  rating_preference: none
+  challenge_filter: coarse  # stop re-sending challenges a bot has declined
