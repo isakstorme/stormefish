@@ -130,6 +130,20 @@ cargo run --release --example match -- \
 
 The numbers are games, milliseconds per move and parallel games.
 
+To test whether a change makes the engine stronger, add `--sprt <elo0> <elo1>`.
+The match then runs a sequential probability ratio test and stops as soon as the
+result is clear, with a 5% risk of either a wrong yes or a wrong no; `<games>`
+becomes the most it will play:
+
+```sh
+cargo run --release --example match -- \
+  "new-stormefish;OwnBook=false" "main-stormefish;OwnBook=false" 20000 100 4 --sprt 0 10
+```
+
+"H1 accepted" means the change gains about 10 Elo or more, "H0 accepted" that it
+does not. Smaller differences need many more games: `--sprt 0 10` takes a few
+thousand when the change is close to either, `--sprt 0 5` over ten thousand.
+
 `scripts/gauntlet.sh` plays Stockfish at 2000, 2400 and 2800 and estimates
 Stormefish's rating on Stockfish's scale; `--record` saves the result in
 `docs/strength.md`.

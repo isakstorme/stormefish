@@ -27,7 +27,7 @@ The bench command below can confirm that, so build it first.
       nodes and speed, to show whether a change affects play or speed
 - [ ] **Real time controls in `examples/match.rs`:** it only uses a fixed time per
       move now, so time management is never tested. Count time losses separately.
-- [ ] **SPRT in `examples/match.rs`:** play until the result is statistically
+- [x] **SPRT in `examples/match.rs`:** play until the result is statistically
       clear, instead of a fixed number of games
 - [ ] **`scripts/test_change.sh`:** compare a branch with `main` using the bench
       and a match, and print a summary for the commit message
