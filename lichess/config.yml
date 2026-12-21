@@ -16,7 +16,7 @@ engine:
       enabled: true
       source: "lichess"
       max_pieces: 7
-      min_time: 20          # seconds left on the clock; below this the engine moves
+      min_time: 10          # seconds left on the clock; below this the engine moves
       move_quality: "best"
   draw_or_resign:
     resign_enabled: false
