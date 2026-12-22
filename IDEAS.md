@@ -75,7 +75,8 @@ The bench command below can confirm that, so build it first.
 
 - [x] **Own move generation, step 1:** our own board and legal move generator
       next to cozy-chess (`src/position.rs`, `src/movegen.rs`), proven correct
-      with perft. About 15% slower than cozy-chess in perft (2026-12-22).
+      with perft. In perft about 5% faster than cozy-chess, or 20% when the last
+      move is only counted (2026-12-22).
 - [ ] **Own move generation, step 2:** switch the engine and tools over to it,
       and keep cozy-chess only for the tests. Needs reading SAN too
       (`bookgen.rs`), and a match with `scripts/test_change.sh --sprt -10 0`.

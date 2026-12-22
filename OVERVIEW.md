@@ -145,9 +145,10 @@ A replacement for cozy-chess, not used by the engine yet.
   UCI text. Castling is the king's move, e1g1, where cozy-chess uses e1h1.
 - `bitboard.rs`: a set of squares as a 64-bit number.
 - `attacks.rs`: the squares each piece attacks. Bishops and rooks use magic
-  bitboards; the ignored test `find_magics` found the numbers. The big table is
-  filled at the first use.
-- `position.rs`: the pieces as bitboards by type and by colour, plus the hash,
+  bitboards; the ignored test `find_magics` found the numbers. The compiler
+  computes all the tables.
+- `position.rs`: the pieces as bitboards by type and by colour and as a list by
+  square, plus the hash,
   checking pieces and pinned pieces, all updated by `play`. It reads and writes
   FEN. An en passant square is only kept when a legal capture exists, so
   positions that are equal under the repetition rule have the same hash.
@@ -160,6 +161,11 @@ A replacement for cozy-chess, not used by the engine yet.
 Counts all positions a number of moves ahead. `stormefish perft <depth> [fen]`
 prints the count after each first move, the total and the speed. The last move is
 counted without being played.
+
+### `examples/compare_movegen.rs`: speed against cozy-chess
+
+Runs the same perft with both generators in turns and prints their speeds, with
+the last move only counted and with it played too.
 
 ### `src/uci.rs`: UCI interface
 

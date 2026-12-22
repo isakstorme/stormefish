@@ -22,6 +22,8 @@ const START_FEN: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 
 pub struct Position {
     pieces: [BitBoard; 6],
     colors: [BitBoard; 2],
+    /// The same pieces by square, to look one up quickly.
+    squares: [Option<Piece>; 64],
     side: Color,
     castling: u8,
     en_passant: Option<Square>,
@@ -62,7 +64,7 @@ impl Position {
     }
 
     pub fn piece_on(&self, sq: Square) -> Option<Piece> {
-        Piece::ALL.into_iter().find(|&p| self.pieces(p).has(sq))
+        self.squares[sq.index()]
     }
 
     pub fn color_on(&self, sq: Square) -> Option<Color> {
@@ -114,6 +116,23 @@ impl Position {
             | (attacks::rook(sq, occupied) & (self.pieces(Piece::Rook) | queens))
     }
 
+    /// Every square attacked by a colour, given these occupied squares.
+    pub fn attacked_by(&self, color: Color, occupied: BitBoard) -> BitBoard {
+        let queens = self.pieces(Piece::Queen);
+        let mut attacked = attacks::pawns(color, self.colored_pieces(color, Piece::Pawn))
+            | attacks::king(self.king(color));
+        for sq in self.colored_pieces(color, Piece::Knight) {
+            attacked |= attacks::knight(sq);
+        }
+        for sq in self.colors(color) & (self.pieces(Piece::Bishop) | queens) {
+            attacked |= attacks::bishop(sq, occupied);
+        }
+        for sq in self.colors(color) & (self.pieces(Piece::Rook) | queens) {
+            attacked |= attacks::rook(sq, occupied);
+        }
+        attacked
+    }
+
     /// Whether the en passant capture from `from` to `to` keeps the king safe. It
     /// is the only move that removes a piece from a third square, so pins do not
     /// cover it.
@@ -135,23 +154,24 @@ impl Position {
             self.halfmove_clock = 0;
         }
         if self.colors(!us).has(mv.to) {
-            let captured = self.piece_on(mv.to).unwrap();
-            self.toggle(!us, captured, mv.to);
+            let captured = self.piece_on(mv.to).expect("the squares match the bitboards");
+            self.remove(!us, captured, mv.to);
             self.halfmove_clock = 0;
         } else if piece == Piece::Pawn && mv.from.file() != mv.to.file() {
             // A pawn capturing on an empty square is en passant.
-            self.toggle(!us, Piece::Pawn, Square::new(mv.to.file(), mv.from.rank()));
+            self.remove(!us, Piece::Pawn, Square::new(mv.to.file(), mv.from.rank()));
         }
-        self.toggle(us, piece, mv.from);
-        self.toggle(us, mv.promotion.unwrap_or(piece), mv.to);
+        self.remove(us, piece, mv.from);
+        self.add(us, mv.promotion.unwrap_or(piece), mv.to);
         if piece == Piece::King && mv.from.file().abs_diff(mv.to.file()) == 2 {
             let (rook_from, rook_to) = if mv.to.file() == 6 { (7, 5) } else { (0, 3) };
-            self.toggle(us, Piece::Rook, Square::new(rook_from, mv.from.rank()));
-            self.toggle(us, Piece::Rook, Square::new(rook_to, mv.from.rank()));
+            self.remove(us, Piece::Rook, Square::new(rook_from, mv.from.rank()));
+            self.add(us, Piece::Rook, Square::new(rook_to, mv.from.rank()));
         }
-        self.set_castling(
-            self.castling & CASTLING_KEPT[mv.from.index()] & CASTLING_KEPT[mv.to.index()],
-        );
+        let kept = CASTLING_KEPT[mv.from.index()] & CASTLING_KEPT[mv.to.index()];
+        if self.castling & !kept != 0 {
+            self.set_castling(self.castling & kept);
+        }
         self.fullmove_number = self.fullmove_number.saturating_add(us as u16);
         self.side = !us;
         self.hash ^= KEYS.side;
@@ -162,7 +182,17 @@ impl Position {
         }
     }
 
-    /// Adds a piece, or removes it if it is there.
+    fn add(&mut self, color: Color, piece: Piece, sq: Square) {
+        self.toggle(color, piece, sq);
+        self.squares[sq.index()] = Some(piece);
+    }
+
+    fn remove(&mut self, color: Color, piece: Piece, sq: Square) {
+        self.toggle(color, piece, sq);
+        self.squares[sq.index()] = None;
+    }
+
+    /// Flips a piece on a square in the bitboards and the hash.
     fn toggle(&mut self, color: Color, piece: Piece, sq: Square) {
         let bit = BitBoard::from_square(sq);
         self.colors[color as usize] ^= bit;
@@ -201,9 +231,8 @@ impl Position {
                 | (attacks::knight(king) & self.pieces(Piece::Knight)));
         self.pinned = BitBoard::EMPTY;
         // Sliders that would attack the king on an empty board.
-        let sliders = (attacks::bishop(king, BitBoard::EMPTY)
-            & (self.pieces(Piece::Bishop) | queens))
-            | (attacks::rook(king, BitBoard::EMPTY) & (self.pieces(Piece::Rook) | queens));
+        let sliders = (attacks::diagonals(king) & (self.pieces(Piece::Bishop) | queens))
+            | (attacks::straights(king) & (self.pieces(Piece::Rook) | queens));
         for slider in sliders & enemies {
             let shield = attacks::between(king, slider) & self.occupied();
             match shield.len() {
@@ -282,6 +311,7 @@ impl FromStr for Position {
         let mut position = Position {
             pieces: [BitBoard::EMPTY; 6],
             colors: [BitBoard::EMPTY; 2],
+            squares: [None; 64],
             side: Color::White,
             castling: 0,
             en_passant: None,
@@ -345,7 +375,7 @@ impl Position {
                         .ok_or_else(|| format!("invalid piece {c:?}"))?;
                     let color = if c.is_ascii_uppercase() { Color::White } else { Color::Black };
                     if file < 8 {
-                        self.toggle(color, piece, Square::new(file, rank));
+                        self.add(color, piece, Square::new(file, rank));
                     }
                     file += 1;
                 }
