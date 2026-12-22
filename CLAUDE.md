@@ -8,8 +8,8 @@ README.md for the layout, setup and everyday commands.
 - Build: `cargo build --release`
 - Test: `cargo test --release`
 - Compare strength: `cargo run --release --example match -- "<engine A>" "<engine B>" <games> <ms per move> [threads] [--sprt <elo0> <elo1>]`
-- Everything (build, tests, puzzles, games): `scripts/full_test.sh` (`--quick` for a fast run)
-- Rating against Stockfish: `scripts/gauntlet.sh`
+- Test an engine change against `main` with SPRT: `scripts/test_change.sh`
+- Rating against Stockfish, before a release: `scripts/gauntlet.sh --record`
 - Rebuild the opening book: `scripts/update_book.sh <games.pgn>`
 
 ## Git
@@ -18,8 +18,8 @@ README.md for the layout, setup and everyday commands.
   Use a separate branch, push it, and give the user the pull request link.
 - The user merges. Commit and push only when asked.
 - Run the tests before committing.
-- For changes to search or evaluation, play a match against the version on
-  `main` and put the result in the commit message.
+- For changes to search or evaluation, run `scripts/test_change.sh` and put the
+  result in the commit message.
 
 ## Rules
 

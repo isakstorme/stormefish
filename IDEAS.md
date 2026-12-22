@@ -42,8 +42,8 @@ The bench command below can confirm that, so build it first.
       move now, so time management is never tested. Count time losses separately.
 - [x] **SPRT in `examples/match.rs`:** play until the result is statistically
       clear, instead of a fixed number of games
-- [ ] **`scripts/test_change.sh`:** compare a branch with `main` using the bench
-      and a match, and print a summary for the commit message
+- [x] **`scripts/test_change.sh`:** compare a branch with `main` using a match,
+      and print a summary for the commit message. Add the bench once it exists.
 - [x] **Tactical test suite:** count how many positions with a known best move are
       solved
 - [x] **Rating ladder:** estimate Elo against Stockfish at several strengths
