@@ -73,16 +73,17 @@ The bench command below can confirm that, so build it first.
       the match runner to measure.
 - [x] **Richer evaluation:** pawn structure, king safety and mobility
 
-- [ ] **Own move generation:** replace the cozy-chess library with our own board
-      representation and move generator (bitboards with magic or PEXT lookups
-      for sliding pieces). Makes the engine fully self-written and allows
-      things the library does not offer: staged move generation (table move
-      first, then captures, then quiets, generating only what is needed),
-      incremental evaluation updated as moves are made, and pseudo-legal moves
-      checked for legality only when searched. Verify with perft against known
-      node counts for standard test positions, and compare speed with the
-      bench. cozy-chess is already fast, so the gain comes mostly from those
-      extra possibilities, not from generating moves faster.
+- [x] **Own move generation, step 1:** our own board and legal move generator
+      next to cozy-chess (`src/position.rs`, `src/movegen.rs`), proven correct
+      with perft. About 15% slower than cozy-chess in perft (2026-12-22).
+- [ ] **Own move generation, step 2:** switch the engine and tools over to it,
+      and keep cozy-chess only for the tests. Needs reading SAN too
+      (`bookgen.rs`), and a match with `scripts/test_change.sh --sprt -10 0`.
+      Also solves "En passant in repetitions" below.
+- [ ] **Faster and staged move generation, after step 2:** things cozy-chess does
+      not offer: generating the table move first, then captures, then quiets,
+      only as needed, and incremental evaluation updated as moves are made. Check
+      with perft and the bench.
 
 ### Tested and left out
 

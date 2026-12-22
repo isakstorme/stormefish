@@ -1,7 +1,13 @@
+pub mod attacks;
 pub mod bench;
+pub mod bitboard;
 pub mod book;
 pub mod eval;
+pub mod movegen;
+pub mod perft;
+pub mod position;
 pub mod search;
 pub mod time;
 mod tt;
+pub mod types;
 pub mod uci;

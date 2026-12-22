@@ -8,6 +8,7 @@ README.md for the layout, setup and everyday commands.
 - Build: `cargo build --release`
 - Test: `cargo test --release`
 - Nodes and speed on fixed positions: `cargo run --release --bin stormefish -- bench` (same nodes means the search is unchanged)
+- Check the move generator: `cargo run --release --bin stormefish -- perft 5` (4865609)
 - Compare strength: `cargo run --release --example match -- "<engine A>" "<engine B>" <games> <ms per move> [threads] [--sprt <elo0> <elo1>]`
 - Test an engine change against `main` with SPRT: `scripts/test_change.sh`
 - Rating against Stockfish, before a release: `scripts/gauntlet.sh --record`
