@@ -36,14 +36,16 @@ The bench command below can confirm that, so build it first.
 
 ## Testbench
 
-- [ ] **Bench command:** `stormefish bench` searches fixed positions and prints
+- [x] **Bench command:** `stormefish bench` searches fixed positions and prints
       nodes and speed, to show whether a change affects play or speed
 - [ ] **Real time controls in `examples/match.rs`:** it only uses a fixed time per
       move now, so time management is never tested. Count time losses separately.
 - [x] **SPRT in `examples/match.rs`:** play until the result is statistically
       clear, instead of a fixed number of games
 - [x] **`scripts/test_change.sh`:** compare a branch with `main` using a match,
-      and print a summary for the commit message. Add the bench once it exists.
+      and print a summary for the commit message
+- [ ] **Bench in `scripts/test_change.sh`:** print the nodes and speed of both
+      engines before the match
 - [x] **Tactical test suite:** count how many positions with a known best move are
       solved
 - [x] **Rating ladder:** estimate Elo against Stockfish at several strengths

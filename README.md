@@ -130,6 +130,20 @@ cargo run --release --example match -- \
 
 The numbers are games, milliseconds per move and parallel games.
 
+### Bench
+
+`stormefish bench` searches 20 fixed positions to a fixed depth in about five
+seconds, and prints the nodes searched and the speed:
+
+```sh
+cargo run --release --bin stormefish -- bench
+```
+
+The node count is the same on every run. If a change leaves it alone, the engine
+almost certainly plays as before and needs no match; the speed then shows whether
+it became faster. If it changes, test the change with a match. The speed varies a
+little, so compare a few runs. Fewer nodes do not mean a stronger engine.
+
 ### Testing a change
 
 `scripts/test_change.sh` tests whether the engine in the working tree is stronger
@@ -171,5 +185,6 @@ more games.
 | `src/eval.rs` | Position evaluation |
 | `src/book.rs` | Opening book lookup |
 | `src/uci.rs` | UCI interface |
-| `src/main.rs` | Starts the engine |
+| `src/bench.rs` | Benchmark: nodes and speed on fixed positions |
+| `src/main.rs` | Starts the engine or the bench |
 | `src/bin/bookgen.rs` | Builds the book from a PGN |
