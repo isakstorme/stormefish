@@ -194,14 +194,14 @@ against these opponents equals the actual score. With `--record` it appends the
 table to `docs/strength.md`, with the date and commit, to follow strength over
 time. Ratings are only comparable between runs with the same settings.
 
-### `scripts/full_test.sh`: everything at once
+### `scripts/test_change.sh`: is a change better?
 
-Builds, runs `cargo test`, the puzzles (`examples/puzzles.rs`), a match against
-the engine on `--base` (default `main`) and the gauntlet, then prints a summary
-with each step's result and time. The base engine is built in a separate git
-worktree in `target/base-tree`, and the match is skipped when `src/`, the book
-and the Cargo files are unchanged from the base. A failed step is reported and
-the others still run, except that nothing runs after a failed build.
+Builds the working tree and the engine on `--base` (default `main`), and plays
+them against each other with `match.rs` and SPRT, by default `0 10` at 50 ms per
+move. It stops when the result is clear and prints a summary for the commit
+message. It refuses to run when `src/`, the book and the Cargo files are unchanged
+from the base. Builds and logs go in `target/test-change/`, so the
+`target/release` engine that a running bot uses is left alone.
 
 ### `scripts/update_book.sh`
 
@@ -256,4 +256,4 @@ The `tests/` folder holds tests that use the whole program:
 
 Strength is measured outside `cargo test`, because it takes minutes and the
 result is a statistic rather than pass or fail: see `match.rs`, `gauntlet.sh`
-and `full_test.sh` above.
+and `test_change.sh` above.

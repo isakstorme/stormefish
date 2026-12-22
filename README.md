@@ -130,38 +130,36 @@ cargo run --release --example match -- \
 
 The numbers are games, milliseconds per move and parallel games.
 
-To test whether a change makes the engine stronger, add `--sprt <elo0> <elo1>`.
-The match then runs a sequential probability ratio test and stops as soon as the
-result is clear, with a 5% risk of either a wrong yes or a wrong no; `<games>`
-becomes the most it will play:
+### Testing a change
+
+`scripts/test_change.sh` tests whether the engine in the working tree is stronger
+than the one on `main`. It builds both and plays them against each other until
+the result is clear:
 
 ```sh
-cargo run --release --example match -- \
-  "new-stormefish;OwnBook=false" "main-stormefish;OwnBook=false" 20000 100 4 --sprt 0 10
+scripts/test_change.sh                      # does the change gain about 10 Elo?
+scripts/test_change.sh --sprt -10 0         # a simplification: does it lose nothing?
+scripts/test_change.sh --base v2            # compare with another version
 ```
 
-"H1 accepted" means the change gains about 10 Elo or more, "H0 accepted" that it
-does not. Smaller differences need many more games: `--sprt 0 10` takes a few
-thousand when the change is close to either, `--sprt 0 5` over ten thousand.
+It uses the match tool's `--sprt <elo0> <elo1>` option, a sequential probability
+ratio test with a 5% risk of either a wrong yes or a wrong no. "H1 accepted" means
+the change gains about 10 Elo or more, "H0 accepted" that it does not. Smaller
+differences need many more games: `--sprt 0 10` takes a few thousand when the
+change is close to either, `--sprt 0 5` over ten thousand.
+
+### Rating against Stockfish
 
 `scripts/gauntlet.sh` plays Stockfish at 2000, 2400 and 2800 and estimates
 Stormefish's rating on Stockfish's scale; `--record` saves the result in
-`docs/strength.md`.
+`docs/strength.md`. Use it before a release; it needs Stockfish (`sudo apt install
+stockfish`).
 
-## Full test
+### Tactics
 
-`scripts/full_test.sh` runs everything: build, `cargo test`, the puzzles, a
-match against the engine on `main` (when the engine differs from it) and the
-gauntlet. It takes about 30 minutes, or 3 to 5 with `--quick`, ends with a
-summary and saves its output in `target/full-test/`.
-
-```sh
-scripts/full_test.sh --quick              # fast check while working
-scripts/full_test.sh --record             # before a release; records the rating
-scripts/full_test.sh --base origin/main   # compare with GitHub's main instead
-```
-
-Stockfish must be installed for the games (`sudo apt install stockfish`).
+`cargo run --release --example puzzles` counts how many of 1,000 Lichess puzzles
+the engine solves. It is a side check: solving more does not have to mean winning
+more games.
 
 ## Layout
 
