@@ -32,32 +32,53 @@ impl PieceMoves {
 
     /// The number of moves. Each promotion counts as four.
     pub fn count(&self) -> usize {
-        self.to.len() + 3 * self.promotes().len()
+        let promotes = self.promotes();
+        if promotes.is_empty() { self.to.len() } else { self.to.len() + 3 * promotes.len() }
     }
 
-    pub fn moves(self) -> impl Iterator<Item = Move> {
-        let promotes = self.promotes();
-        let normal = self.to & !promotes;
-        let mv = move |to, promotion| Move { from: self.from, to, promotion };
-        promotes
-            .flat_map(move |to| Piece::PROMOTIONS.into_iter().map(move |p| mv(to, Some(p))))
-            .chain(normal.map(move |to| mv(to, None)))
+    pub fn moves(self) -> Moves {
+        Moves { from: self.from, to: self.to, promotes: self.promotes(), next_promotion: 0 }
+    }
+}
+
+/// Iterates over the moves of one piece.
+pub struct Moves {
+    from: Square,
+    to: BitBoard,
+    promotes: BitBoard,
+    /// Index in `Piece::PROMOTIONS`, for the first square of `to`.
+    next_promotion: usize,
+}
+
+impl Iterator for Moves {
+    type Item = Move;
+
+    fn next(&mut self) -> Option<Move> {
+        let to = self.to.first()?;
+        let mut promotion = None;
+        if self.promotes.has(to) {
+            promotion = Some(Piece::PROMOTIONS[self.next_promotion]);
+            self.next_promotion = (self.next_promotion + 1) % 4;
+        }
+        if self.next_promotion == 0 {
+            self.to.next();
+        }
+        Some(Move { from: self.from, to, promotion })
     }
 }
 
 impl Position {
-    /// Calls `visit` with the legal moves of each piece that has any.
+    /// Calls `visit` with the legal moves of each piece that has any. En passant
+    /// comes in a call of its own.
     pub fn generate_moves(&self, mut visit: impl FnMut(PieceMoves)) {
-        let mut visit = |piece, from, to: BitBoard| {
-            if !to.is_empty() {
-                visit(PieceMoves { piece, from, to });
-            }
-        };
         let us = self.side_to_move();
         let ours = self.colors(us);
         let occupied = self.occupied();
         let king = self.king(us);
-        visit(Piece::King, king, self.king_targets(king));
+        let to = self.king_targets(king);
+        if !to.is_empty() {
+            visit(PieceMoves { piece: Piece::King, from: king, to });
+        }
 
         // Where the other pieces may go.
         let mut checkers = self.checkers();
@@ -69,23 +90,38 @@ impl Position {
             // Only the king can answer two checks.
             _ => return,
         };
-        for piece in [Piece::Pawn, Piece::Knight, Piece::Bishop, Piece::Rook, Piece::Queen] {
-            for from in self.colored_pieces(us, piece) {
-                let mut to = allowed
-                    & match piece {
-                        Piece::Pawn => self.pawn_targets(from),
-                        Piece::Knight => attacks::knight(from),
-                        Piece::Bishop => attacks::bishop(from, occupied),
-                        Piece::Rook => attacks::rook(from, occupied),
-                        _ => attacks::bishop(from, occupied) | attacks::rook(from, occupied),
-                    };
-                if self.pinned().has(from) {
-                    to &= attacks::line(king, from);
+        self.visit_pieces(Piece::Pawn, allowed, &mut visit, |from| self.pawn_targets(from));
+        if let Some(to) = self.en_passant() {
+            for from in attacks::pawn(!us, to) & self.colored_pieces(us, Piece::Pawn) {
+                if self.en_passant_is_safe(from, to) {
+                    visit(PieceMoves { piece: Piece::Pawn, from, to: BitBoard::from_square(to) });
                 }
-                if piece == Piece::Pawn {
-                    to |= self.en_passant_target(from);
-                }
-                visit(piece, from, to);
+            }
+        }
+        self.visit_pieces(Piece::Knight, allowed, &mut visit, attacks::knight);
+        self.visit_pieces(Piece::Bishop, allowed, &mut visit, |from| attacks::bishop(from, occupied));
+        self.visit_pieces(Piece::Rook, allowed, &mut visit, |from| attacks::rook(from, occupied));
+        self.visit_pieces(Piece::Queen, allowed, &mut visit, |from| {
+            attacks::bishop(from, occupied) | attacks::rook(from, occupied)
+        });
+    }
+
+    /// Visits the pieces of one type, given where they could go on their own.
+    fn visit_pieces(
+        &self,
+        piece: Piece,
+        allowed: BitBoard,
+        visit: &mut impl FnMut(PieceMoves),
+        targets: impl Fn(Square) -> BitBoard,
+    ) {
+        let us = self.side_to_move();
+        for from in self.colored_pieces(us, piece) {
+            let mut to = targets(from) & allowed;
+            if self.pinned().has(from) {
+                to &= attacks::line(self.king(us), from);
+            }
+            if !to.is_empty() {
+                visit(PieceMoves { piece, from, to });
             }
         }
     }
@@ -116,30 +152,18 @@ impl Position {
         one | two | (attacks::pawn(us, from) & self.colors(!us))
     }
 
-    fn en_passant_target(&self, from: Square) -> BitBoard {
-        match self.en_passant() {
-            Some(to)
-                if attacks::pawn(self.side_to_move(), from).has(to)
-                    && self.en_passant_is_safe(from, to) =>
-            {
-                BitBoard::from_square(to)
-            }
-            _ => BitBoard::EMPTY,
-        }
-    }
-
     fn king_targets(&self, king: Square) -> BitBoard {
         let us = self.side_to_move();
+        let steps = attacks::king(king) & !self.colors(us);
+        // Castling needs the square next to the king too, so nothing is missed.
+        if steps.is_empty() {
+            return steps;
+        }
         // Without the king itself, or it would hide the squares behind it from
         // the piece giving check.
         let others = self.occupied() ^ BitBoard::from_square(king);
-        let safe = |sq| (self.attackers(sq, others) & self.colors(!us)).is_empty();
-        let mut targets = BitBoard::EMPTY;
-        for to in attacks::king(king) & !self.colors(us) {
-            if safe(to) {
-                targets |= BitBoard::from_square(to);
-            }
-        }
+        let attacked = self.attacked_by(!us, others);
+        let mut targets = steps & !attacked;
         if !self.checkers().is_empty() {
             return targets;
         }
@@ -152,7 +176,7 @@ impl Position {
             // The king passes the square next to it, which must be safe too.
             if (path & self.occupied()).is_empty()
                 && targets.has(on_file(step_file))
-                && safe(on_file(to_file))
+                && !attacked.has(on_file(to_file))
             {
                 targets |= BitBoard::from_square(on_file(to_file));
             }

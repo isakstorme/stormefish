@@ -6,10 +6,7 @@
 //! by a number found by trial and error (`magic`), and the top bits are different
 //! for every set of blockers that gives different attacks.
 //!
-//! The small tables are computed by the compiler, the large one for sliding
-//! pieces when it is first used.
-
-use std::sync::LazyLock;
+//! All tables are computed by the compiler.
 
 use crate::bitboard::BitBoard;
 use crate::types::{Color, Square};
@@ -26,9 +23,22 @@ static KING: [BitBoard; 64] = step_table(&KING_STEPS);
 static PAWN: [[BitBoard; 64]; 2] =
     [step_table(&[(-1, 1), (1, 1)]), step_table(&[(-1, -1), (1, -1)])];
 
+static DIAGONALS: [BitBoard; 64] = empty_board_table(&BISHOP_STEPS);
+static STRAIGHTS: [BitBoard; 64] = empty_board_table(&ROOK_STEPS);
+
 /// Squares attacked by a pawn of this colour.
 pub fn pawn(color: Color, sq: Square) -> BitBoard {
     PAWN[color as usize][sq.index()]
+}
+
+/// Squares attacked by a set of pawns of this colour.
+pub fn pawns(color: Color, pawns: BitBoard) -> BitBoard {
+    let left = pawns.0 & !BitBoard::file(0).0;
+    let right = pawns.0 & !BitBoard::file(7).0;
+    BitBoard(match color {
+        Color::White => left << 7 | right << 9,
+        Color::Black => left >> 9 | right >> 7,
+    })
 }
 
 pub fn knight(sq: Square) -> BitBoard {
@@ -48,6 +58,16 @@ pub fn bishop(sq: Square, occupied: BitBoard) -> BitBoard {
 /// Squares a rook attacks, up to and including the first piece in each direction.
 pub fn rook(sq: Square, occupied: BitBoard) -> BitBoard {
     SLIDING[TABLES.rook[sq.index()].index(occupied)]
+}
+
+/// The diagonals through a square: a bishop's attacks on an empty board.
+pub fn diagonals(sq: Square) -> BitBoard {
+    DIAGONALS[sq.index()]
+}
+
+/// The file and rank through a square: a rook's attacks on an empty board.
+pub fn straights(sq: Square) -> BitBoard {
+    STRAIGHTS[sq.index()]
 }
 
 /// The squares strictly between two squares on one line, otherwise none.
@@ -99,9 +119,14 @@ const fn ray(from: Square, step: (i32, i32), occupied: BitBoard) -> BitBoard {
     BitBoard(set)
 }
 
-/// Sliding attacks found by walking: slow, only used to build the tables.
-fn walk(from: Square, steps: &[(i32, i32); 4], occupied: BitBoard) -> BitBoard {
-    steps.iter().fold(BitBoard::EMPTY, |set, &step| set | ray(from, step, occupied))
+const fn empty_board_table(steps: &[(i32, i32); 4]) -> [BitBoard; 64] {
+    let mut table = [BitBoard::EMPTY; 64];
+    let mut i = 0;
+    while i < 256 {
+        table[i / 4].0 |= ray(Square::from_index(i / 4), steps[i % 4], BitBoard::EMPTY).0;
+        i += 1;
+    }
+    table
 }
 
 /// The squares where a piece can block. The last square of each direction is left
@@ -165,29 +190,71 @@ const fn entries(steps: &[(i32, i32); 4], magics: &[u64; 64], start: usize) -> (
     (table, start)
 }
 
-/// Filled at the first use, in a few milliseconds. The compiler could do it too,
-/// but that takes 12 seconds on every build and gains little speed.
-static SLIDING: LazyLock<Box<[BitBoard; SLIDING_LEN]>> = LazyLock::new(|| {
-    let mut table = Box::new([BitBoard::EMPTY; SLIDING_LEN]);
-    for sq in (0..64).map(Square::from_index) {
-        for (steps, entry) in
-            [(&BISHOP_STEPS, &TABLES.bishop[sq.index()]), (&ROOK_STEPS, &TABLES.rook[sq.index()])]
-        {
-            let mut blockers = BitBoard::EMPTY;
-            loop {
-                table[entry.index(blockers)] = walk(sq, steps, blockers);
-                blockers = next_subset(blockers, entry.mask);
-                if blockers.is_empty() {
-                    break;
-                }
-            }
-        }
+static SLIDING: [BitBoard; SLIDING_LEN] = {
+    let mut table = [BitBoard::EMPTY; SLIDING_LEN];
+    let mut sq = 0;
+    while sq < 64 {
+        fill(&mut table, sq, &BISHOP_STEPS, &TABLES.bishop[sq]);
+        fill(&mut table, sq, &ROOK_STEPS, &TABLES.rook[sq]);
+        sq += 1;
     }
     table
-});
+};
+
+/// Fills one square's part of the table. The four directions are independent: the
+/// attacks are the union of theirs, and so is the product with the magic number
+/// the sum. That makes it quick enough for the compiler.
+const fn fill(table: &mut [BitBoard; SLIDING_LEN], sq: usize, steps: &[(i32, i32); 4], entry: &Entry) {
+    let from = Square::from_index(sq);
+    let [a, b, c, d] = [
+        direction(from, steps[0], entry),
+        direction(from, steps[1], entry),
+        direction(from, steps[2], entry),
+        direction(from, steps[3], entry),
+    ];
+    let mut i = 0;
+    while i < a.len * b.len {
+        let (x, y) = (a.sets[i % a.len], b.sets[i / a.len]);
+        let (product, attacks) = (x.0.wrapping_add(y.0), x.1 | y.1);
+        let mut j = 0;
+        while j < c.len {
+            let (product, attacks) = (product.wrapping_add(c.sets[j].0), attacks | c.sets[j].1);
+            let mut k = 0;
+            while k < d.len {
+                let index = product.wrapping_add(d.sets[k].0) >> entry.shift;
+                table[entry.start + index as usize] = BitBoard(attacks | d.sets[k].1);
+                k += 1;
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+}
+
+/// For every set of blockers in one direction: its product with the magic number,
+/// and the squares attacked.
+struct Direction {
+    sets: [(u64, u64); 64],
+    len: usize,
+}
+
+const fn direction(from: Square, step: (i32, i32), entry: &Entry) -> Direction {
+    let mask = BitBoard(ray(from, step, BitBoard::EMPTY).0 & entry.mask.0);
+    let mut sets = [(0, 0); 64];
+    let mut len = 0;
+    let mut blockers = BitBoard::EMPTY;
+    loop {
+        sets[len] = (blockers.0.wrapping_mul(entry.magic), ray(from, step, blockers).0);
+        len += 1;
+        blockers = next_subset(blockers, mask);
+        if blockers.is_empty() {
+            return Direction { sets, len };
+        }
+    }
+}
 
 /// Steps through every subset of `mask`, starting and ending with the empty one.
-fn next_subset(subset: BitBoard, mask: BitBoard) -> BitBoard {
+const fn next_subset(subset: BitBoard, mask: BitBoard) -> BitBoard {
     BitBoard(subset.0.wrapping_sub(mask.0) & mask.0)
 }
 
@@ -263,6 +330,11 @@ const ROOK_MAGICS: [u64; 64] = [
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Sliding attacks found by walking square by square.
+    fn walk(from: Square, steps: &[(i32, i32); 4], occupied: BitBoard) -> BitBoard {
+        steps.iter().fold(BitBoard::EMPTY, |set, &step| set | ray(from, step, occupied))
+    }
 
     #[test]
     fn magics_match_walking() {

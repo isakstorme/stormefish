@@ -155,7 +155,12 @@ cargo run --release --bin stormefish -- perft 5           # 4865609 from the sta
 cargo run --release --bin stormefish -- perft 4 "<fen>"   # from another position
 ```
 
-`cargo test` checks the known counts and compares every move with cozy-chess.
+`cargo test` checks the known counts and compares every move with cozy-chess. To
+compare the speed of the two:
+
+```sh
+cargo run --release --example compare_movegen
+```
 
 ### Testing a change
 

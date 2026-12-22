@@ -13,11 +13,11 @@ pub fn perft(position: &Position, depth: u32) -> u64 {
         return 1;
     }
     let mut total = 0;
+    if depth == 1 {
+        position.generate_moves(|set| total += set.count() as u64);
+        return total;
+    }
     position.generate_moves(|set| {
-        if depth == 1 {
-            total += set.count() as u64;
-            return;
-        }
         for mv in set.moves() {
             let mut next = position.clone();
             next.play(mv);
