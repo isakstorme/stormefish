@@ -86,6 +86,11 @@ impl Searcher {
         }
     }
 
+    /// Nodes visited by the last search, not counting helper threads.
+    pub fn nodes(&self) -> u64 {
+        self.nodes
+    }
+
     /// Finds the best move. `game` holds `hash_without_ep` of every earlier
     /// position in the game. Returns `None` only if there are no legal moves.
     pub fn search(&mut self, board: &Board, game: &[u64], limits: &Limits) -> Option<(Move, i32)> {

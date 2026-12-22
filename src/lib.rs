@@ -1,3 +1,4 @@
+pub mod bench;
 pub mod book;
 pub mod eval;
 pub mod search;

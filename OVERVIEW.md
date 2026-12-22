@@ -129,6 +129,14 @@ used elsewhere.
 - Picks by **weighted random choice**: a move played twice as often is picked
   twice as often.
 
+### `src/bench.rs`: benchmark
+
+Searches 20 fixed positions (openings, middlegames and endgames) to a fixed depth
+with one thread and a 16 MB table, cleared between positions, and prints the
+total nodes and the speed. Nothing depends on time or chance, so the node count
+is a fingerprint of the search. Changing the positions, depth or table size makes
+it incomparable with earlier versions.
+
 ### `src/uci.rs`: UCI interface
 
 - Reads commands from standard input: `uci`, `isready`, `ucinewgame`,
@@ -143,7 +151,8 @@ used elsewhere.
 ### `src/lib.rs`
 
 Exposes `book`, `eval`, `search`, `time` and `uci` so the binaries and examples
-can share them. `src/main.rs` is the engine program: it calls `uci::run`.
+can share them. `src/main.rs` is the engine program: it calls `uci::run`, or
+`bench::run` when started as `stormefish bench`.
 
 ## Tools
 

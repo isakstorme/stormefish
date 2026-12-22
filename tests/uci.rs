@@ -130,3 +130,16 @@ fn answers_with_null_move_when_mated() {
     let lines = engine.go("startpos moves f2f3 e7e5 g2g4 d8h4", "depth 2");
     assert_eq!(best_move(&lines), "0000");
 }
+
+#[test]
+fn bench_prints_nodes_and_speed() {
+    let bench = |depth: &str| {
+        Command::new(env!("CARGO_BIN_EXE_stormefish")).args(["bench", depth]).output().unwrap()
+    };
+    let output = String::from_utf8(bench("3").stdout).unwrap();
+    let lines: Vec<&str> = output.lines().collect();
+    assert_eq!(lines[0], "Depth: 3");
+    assert!(lines[1].strip_prefix("Nodes: ").unwrap().parse::<u64>().unwrap() > 0);
+    assert!(lines[2].starts_with("Speed: "));
+    assert!(!bench("nonsense").status.success());
+}
