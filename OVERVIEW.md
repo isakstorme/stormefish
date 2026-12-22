@@ -137,6 +137,30 @@ total nodes and the speed. Nothing depends on time or chance, so the node count
 is a fingerprint of the search. Changing the positions, depth or table size makes
 it incomparable with earlier versions.
 
+### `src/types.rs`, `bitboard.rs`, `attacks.rs`, `position.rs`, `movegen.rs`: own move generation
+
+A replacement for cozy-chess, not used by the engine yet.
+
+- `types.rs`: colours, pieces, squares (a1 = 0 to h8 = 63) and moves, with their
+  UCI text. Castling is the king's move, e1g1, where cozy-chess uses e1h1.
+- `bitboard.rs`: a set of squares as a 64-bit number.
+- `attacks.rs`: the squares each piece attacks. Bishops and rooks use magic
+  bitboards; the ignored test `find_magics` found the numbers. The big table is
+  filled at the first use.
+- `position.rs`: the pieces as bitboards by type and by colour, plus the hash,
+  checking pieces and pinned pieces, all updated by `play`. It reads and writes
+  FEN. An en passant square is only kept when a legal capture exists, so
+  positions that are equal under the repetition rule have the same hash.
+- `movegen.rs`: legal moves only. Checks limit where pieces may go, pins keep
+  them on a line, and the king avoids attacked squares, so no move has to be
+  tried out first.
+
+### `src/perft.rs`: move generator test
+
+Counts all positions a number of moves ahead. `stormefish perft <depth> [fen]`
+prints the count after each first move, the total and the speed. The last move is
+counted without being played.
+
 ### `src/uci.rs`: UCI interface
 
 - Reads commands from standard input: `uci`, `isready`, `ucinewgame`,
@@ -152,7 +176,7 @@ it incomparable with earlier versions.
 
 Exposes `book`, `eval`, `search`, `time` and `uci` so the binaries and examples
 can share them. `src/main.rs` is the engine program: it calls `uci::run`, or
-`bench::run` when started as `stormefish bench`.
+`bench::run` or `perft::run` when started as `stormefish bench` or `perft`.
 
 ## Tools
 
@@ -261,6 +285,8 @@ The `tests/` folder holds tests that use the whole program:
   handshake and options, legal moves through a game, the book being used only
   when playing, mate in one, `stop` after `go infinite`, and the null move
   `0000` when there is no legal move
+- `movegen.rs` checks our own move generator: the known perft counts of six
+  positions, and over 100,000 positions from random games against cozy-chess
 - `puzzles.rs` checks that every puzzle solution in `puzzles/lichess.csv` is legal
 
 Strength is measured outside `cargo test`, because it takes minutes and the

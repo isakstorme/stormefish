@@ -1,19 +1,48 @@
-//! The Stormefish engine: speaks UCI on standard input and output, or runs the
-//! benchmark with `stormefish bench [depth]`.
+//! The Stormefish engine. Without arguments it speaks UCI on standard input and
+//! output; `bench` and `perft` are tools for developing it.
 
-use stormefish::{bench, uci};
+use stormefish::position::Position;
+use stormefish::{bench, perft, uci};
+
+const USAGE: &str = "usage: stormefish                      play over UCI
+       stormefish bench [depth]        nodes and speed on fixed positions
+       stormefish perft <depth> [fen]  count positions with the new move generator";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().is_none_or(|arg| arg != "bench") {
-        return uci::run();
-    }
-    let depth = args.get(1).map_or(Ok(bench::DEFAULT_DEPTH), |arg| arg.parse());
-    match depth {
-        Ok(depth @ 1..=100) if args.len() <= 2 => bench::run(depth),
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let result = match args[..] {
+        ["bench"] => run_bench(None),
+        ["bench", depth] => run_bench(Some(depth)),
+        ["perft", depth, ref fen @ ..] => run_perft(depth, &fen.join(" ")),
+        ["bench" | "perft", ..] => Err(USAGE.to_string()),
         _ => {
-            eprintln!("usage: stormefish bench [depth from 1 to 100]");
-            std::process::exit(2);
+            uci::run();
+            Ok(())
         }
+    };
+    if let Err(message) = result {
+        eprintln!("{message}");
+        std::process::exit(2);
     }
+}
+
+fn parse_depth(text: &str) -> Result<u32, String> {
+    text.parse().ok().filter(|depth| (1..=100).contains(depth)).ok_or(USAGE.to_string())
+}
+
+fn run_bench(depth: Option<&str>) -> Result<(), String> {
+    bench::run(depth.map_or(Ok(bench::DEFAULT_DEPTH), |text| parse_depth(text).map(|d| d as i32))?);
+    Ok(())
+}
+
+fn run_perft(depth: &str, fen: &str) -> Result<(), String> {
+    let depth = parse_depth(depth)?;
+    let position = if fen.is_empty() {
+        Position::default()
+    } else {
+        fen.parse().map_err(|e| format!("invalid position: {e}"))?
+    };
+    perft::run(&position, depth);
+    Ok(())
 }

@@ -144,6 +144,19 @@ almost certainly plays as before and needs no match; the speed then shows whethe
 it became faster. If it changes, test the change with a match. The speed varies a
 little, so compare a few runs. Fewer nodes do not mean a stronger engine.
 
+### Perft
+
+Stormefish has its own move generator, which the engine does not use yet: it still
+plays with the cozy-chess library. `perft` counts all positions a number of moves
+ahead with the new one, to check that it is correct and how fast it is:
+
+```sh
+cargo run --release --bin stormefish -- perft 5           # 4865609 from the start
+cargo run --release --bin stormefish -- perft 4 "<fen>"   # from another position
+```
+
+`cargo test` checks the known counts and compares every move with cozy-chess.
+
 ### Testing a change
 
 `scripts/test_change.sh` tests whether the engine in the working tree is stronger
@@ -185,6 +198,12 @@ more games.
 | `src/eval.rs` | Position evaluation |
 | `src/book.rs` | Opening book lookup |
 | `src/uci.rs` | UCI interface |
+| `src/types.rs` | Colours, pieces, squares and moves |
+| `src/bitboard.rs` | Sets of squares as 64-bit numbers |
+| `src/attacks.rs` | Which squares each piece attacks (magic bitboards) |
+| `src/position.rs` | Board, FEN and playing moves |
+| `src/movegen.rs` | Legal move generation |
+| `src/perft.rs` | Counts positions to test the move generator |
 | `src/bench.rs` | Benchmark: nodes and speed on fixed positions |
 | `src/main.rs` | Starts the engine or the bench |
 | `src/bin/bookgen.rs` | Builds the book from a PGN |
