@@ -201,7 +201,8 @@ Results and engine evaluations are not considered.
 
 Plays two UCI engines against each other. Each opening is eight random plies, with
 lopsided positions rejected, and is played twice with colours swapped for
-fairness. Games run in parallel threads. It reports the score, the Elo difference
+fairness. The time is a clock with an increment or a fixed time per move; an engine
+whose clock runs out loses, and those games are counted. Games run in parallel threads. It reports the score, the Elo difference
 and a 95% confidence interval.
 
 With `--sprt <elo0> <elo1>` it runs a sequential probability ratio test (SPRT)
@@ -239,8 +240,8 @@ time. Ratings are only comparable between runs with the same settings.
 ### `scripts/test_change.sh`: is a change better?
 
 Builds the working tree and the engine on `--base` (default `main`), and plays
-them against each other with `match.rs` and SPRT, by default `0 10` at 50 ms per
-move. It stops when the result is clear and prints a summary for the commit
+them against each other with `match.rs` and SPRT, by default `0 10` with a
+`5+0.05` clock. It stops when the result is clear and prints a summary for the commit
 message. It refuses to run when `src/`, the book and the Cargo files are unchanged
 from the base. Builds and logs go in `target/test-change/`, so the
 `target/release` engine that a running bot uses is left alone.

@@ -4,13 +4,15 @@
 # until the result is clear.
 #
 #   scripts/test_change.sh [--base <git ref>] [--sprt <elo0> <elo1>]
-#                          [--games <max>] [--ms <per move>] [--threads N]
+#                          [--games <max>] [--time <time>] [--threads N]
 #
 # --base   what to compare with (default main)
 # --sprt   the question asked (default 0 10: does it gain about 10 Elo?). Use
 #          -10 0 for a simplification that only must not lose strength.
 # --games  the most games to play without a clear result (default 20000)
-# --ms     time per move (default 50)
+# --time   a clock in seconds plus seconds per move (default 5+0.05), or a whole
+#          number of milliseconds for every move, such as 50: faster, but it does
+#          not test time management
 #
 # Uncommitted changes are included. Everything is built in target/test-change/,
 # so target/release, which a running bot uses, is left alone. The output is
@@ -21,11 +23,11 @@ cd "$(dirname "$0")/.."
 base=main
 sprt=(0 10)
 games=20000
-ms=50
+time=5+0.05
 threads=$(( $(nproc) / 2 > 0 ? $(nproc) / 2 : 1 ))
 while [[ $# -gt 0 ]]; do
     case $1 in
-        --base | --games | --ms | --threads)
+        --base | --games | --time | --threads)
             [[ $# -ge 2 ]] || { echo "$1 needs a value" >&2; exit 2; }
             declare "${1#--}=$2"; shift 2 ;;
         --sprt)
@@ -69,11 +71,13 @@ run() {
 
     local out
     out=$("$dir/new/release/examples/match" "$dir/new/release/stormefish;OwnBook=false" \
-        "$dir/base/release/stormefish;OwnBook=false" "$games" "$ms" "$threads" --sprt "${sprt[@]}")
+        "$dir/base/release/stormefish;OwnBook=false" "$games" "$time" "$threads" --sprt "${sprt[@]}")
 
     echo
     echo "=== Summary (A is the change)"
-    echo "Match against $old, $ms ms per move, 1 thread:"
+    local pace="$time (seconds + seconds per move)"
+    [[ $time == *+* ]] || pace="$time ms per move"
+    echo "Match against $old, $pace, 1 thread:"
     echo "$out"
 }
 
