@@ -12,6 +12,10 @@ cozy-chess = { version = "0.3.4", features = ["std"] }
 name = "match"
 test = true
 
+[[example]]
+name = "openings"
+test = true
+
 [profile.release]
 lto = true
 codegen-units = 1

@@ -1,10 +1,11 @@
 //! Plays two UCI engines against each other and reports the score.
 //!
-//! cargo run --release --example match -- "<engine A>" "<engine B>" <games> <time> [threads] [--sprt <elo0> <elo1>]
+//! cargo run --release --example match -- "<engine A>" "<engine B>" <games> <time> [threads] [--openings <file>] [--sprt <elo0> <elo1>]
 //!
 //! An engine is a path optionally followed by `;Name=Value` options, e.g.
-//! "stockfish;UCI_LimitStrength=true;UCI_Elo=1800". Each random opening is
-//! played twice with colours swapped.
+//! "stockfish;UCI_LimitStrength=true;UCI_Elo=1800". Each opening is played
+//! twice with colours swapped: one from the file given with `--openings`, in random
+//! order, or else eight random plies. See `openings.rs` for the file.
 //!
 //! <time> is either a clock, "5+0.05" for 5 seconds each plus 0.05 seconds per
 //! move, or a whole number of milliseconds for every move. An engine that runs out
@@ -116,6 +117,31 @@ impl Drop for Uci {
 
 fn random(n: usize) -> usize {
     RandomState::new().hash_one(0u8) as usize % n
+}
+
+/// Reads openings, one line of UCI moves each, and shuffles them.
+fn read_openings(text: &str) -> Result<Vec<Vec<String>>, String> {
+    let mut openings = Vec::new();
+    for line in text.lines().filter(|line| !line.starts_with('#')) {
+        let mut board = Position::default();
+        let mut moves = Vec::new();
+        for text in line.split_whitespace() {
+            let mv = board.parse_move(text).ok_or_else(|| format!("illegal move {text} in {line:?}"))?;
+            board.play(mv);
+            moves.push(text.to_owned());
+        }
+        if moves.is_empty() || board.status() != Status::Ongoing {
+            return Err(format!("unusable opening {line:?}"));
+        }
+        openings.push(moves);
+    }
+    if openings.is_empty() {
+        return Err("no openings in the file".into());
+    }
+    for i in (1..openings.len()).rev() {
+        openings.swap(i, random(i + 1));
+    }
+    Ok(openings)
 }
 
 /// Eight random plies, retried until the game is still going.
@@ -239,11 +265,16 @@ const SPRT_BOUNDS: (f64, f64) = (-2.944, 2.944); // ln(0.05 / 0.95), ln(0.95 / 0
 
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
-    let usage = "usage: match <engine A> <engine B> <games> <time> [threads] [--sprt <elo0> <elo1>]; <time> is ms per move, or seconds like 5+0.05";
+    let usage = "usage: match <engine A> <engine B> <games> <time> [threads] [--openings <file>] [--sprt <elo0> <elo1>]; <time> is ms per move, or seconds like 5+0.05";
     let sprt = args.iter().position(|a| a == "--sprt").map(|i| {
         let hyp: Vec<f64> = args.drain(i..(i + 3).min(args.len())).skip(1).map(|v| v.parse().expect(usage)).collect();
         assert!(hyp.len() == 2 && hyp[0] < hyp[1], "{usage}; elo0 must be below elo1");
         (hyp[0], hyp[1])
+    });
+    let openings = args.iter().position(|a| a == "--openings").map(|i| {
+        let file = args.drain(i..(i + 2).min(args.len())).nth(1).expect(usage);
+        let text = std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("cannot read {file}: {e}"));
+        read_openings(&text).unwrap_or_else(|e| panic!("{file}: {e}"))
     });
     assert!(args.len() >= 4, "{usage}");
     let pairs = args[2].parse::<usize>().unwrap().div_ceil(2);
@@ -261,8 +292,15 @@ fn main() {
         for _ in 0..threads {
             scope.spawn(|| {
                 let (mut a, mut b) = (Uci::start(&args[0], pace), Uci::start(&args[1], pace));
-                while !done.load(Ordering::Relaxed) && next.fetch_add(1, Ordering::Relaxed) < pairs {
-                    let opening = random_opening();
+                while !done.load(Ordering::Relaxed) {
+                    let pair = next.fetch_add(1, Ordering::Relaxed);
+                    if pair >= pairs {
+                        break;
+                    }
+                    let opening = match &openings {
+                        Some(list) => list[pair % list.len()].clone(),
+                        None => random_opening(),
+                    };
                     let first = play(&mut a, &mut b, &opening, pace);
                     let second = play(&mut b, &mut a, &opening, pace);
                     let mut guard = tally.lock().unwrap();
@@ -338,6 +376,15 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn openings_file_is_valid() {
+        let text = include_str!("../openings/lichess.txt");
+        let openings = read_openings(text).unwrap();
+        assert_eq!(openings.len(), 4000);
+        assert!(read_openings("e2e4 e2e4").is_err());
+        assert!(read_openings("# nothing").is_err());
+    }
 
     #[test]
     fn reads_time_controls() {

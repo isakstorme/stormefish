@@ -130,7 +130,9 @@ cargo run --release --example match -- \
 
 The numbers are games, time and parallel games. `5+0.05` is a clock: 5 seconds each,
 plus 0.05 seconds per move. An engine that runs out of time loses, and the result
-says how many games were lost that way. A whole number such as `100` gives every
+says how many games were lost that way. Add
+`--openings openings/lichess.txt` to start from realistic openings instead of random
+moves. A whole number such as `100` gives every
 move that many milliseconds instead.
 
 ### Bench
@@ -193,6 +195,10 @@ Simulated, for changes with these true gains:
 So a big gain shows fast, and a fail does not rule out a small one: use the normal
 test for that. With 8 games at a time, 400 games take about 5 minutes.
 
+Games start from the 4,000 openings in `openings/lichess.txt`, each played with both
+colours. They come from games of strong Lichess players and are balanced according
+to Stockfish; `examples/openings.rs` made the file.
+
 Games use a `5+0.05` clock unless you give `--time`. A fixed time per move is fine
 for changes to speed, search or evaluation, but says nothing about time management.
 
@@ -234,4 +240,5 @@ more games.
 | `src/perft.rs` | Counts positions to test the move generator |
 | `src/bench.rs` | Benchmark: nodes and speed on fixed positions |
 | `src/main.rs` | Starts the engine, the bench or perft |
+| `openings/lichess.txt` | Starting positions for test matches |
 | `src/bin/bookgen.rs` | Builds the book from a PGN |

@@ -82,7 +82,8 @@ run() {
 
     local out
     out=$("$dir/new/release/examples/match" "$dir/new/release/stormefish;OwnBook=false" \
-        "$dir/base/release/stormefish;OwnBook=false" "$games" "$time" "$threads" --sprt "${sprt[@]}")
+        "$dir/base/release/stormefish;OwnBook=false" "$games" "$time" "$threads" \
+        --openings openings/lichess.txt --sprt "${sprt[@]}")
 
     echo
     echo "=== Summary (A is the change)"
