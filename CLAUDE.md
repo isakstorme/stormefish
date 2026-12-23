@@ -28,6 +28,17 @@ README.md for the layout, setup and everyday commands.
 - Never commit or print the Lichess token (`lichess.token`).
 - Opening book weights are the number of games in which Stormeman100100 played
   the move. Do not filter or reweight moves by result or engine evaluation.
+- Never read the source code of other chess engines or move generators, online or on
+  disk, and tell subagents the same. Their documentation, release notes and test
+  results are fine, and so are articles and papers, including short code examples
+  that explain a method, such as those on chessprogramming.org. Running another
+  engine as an opponent is fine. If you see engine code by accident, stop and tell
+  the user.
+- Never copy code from other chess engines, whatever their license, and do not
+  translate or lightly rewrite it. Published ideas and methods are fine: write the
+  code from scratch and name the source in a comment or in `OVERVIEW.md`. The same
+  goes for numbers, such as evaluation tables, and for networks and training data:
+  say where they come from, and check the license.
 - The repo is MIT licensed, so check the license before adding a dependency.
 - `lichess/config.yml` is the bot's configuration. `scripts/run_bot.sh` copies it
   into the `lichess-bot/` checkout, so changes need a restart. Do not restart the
