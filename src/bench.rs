@@ -11,8 +11,7 @@ use std::sync::atomic::AtomicBool;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use cozy_chess::Board;
-
+use crate::position::Position;
 use crate::search::Searcher;
 use crate::time::Limits;
 
@@ -67,7 +66,7 @@ fn measure(depth: i32) -> (u64, Duration) {
     let mut searcher = Searcher::new(HASH_MB, Arc::new(AtomicBool::new(false)));
     let (mut nodes, mut time) = (0, Duration::ZERO);
     for fen in POSITIONS {
-        let board: Board = fen.parse().expect("invalid bench position");
+        let board: Position = fen.parse().expect("invalid bench position");
         // Start each position afresh, so they do not affect one another.
         searcher.new_game();
         let start = Instant::now();

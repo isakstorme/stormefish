@@ -6,7 +6,7 @@ use stormefish::{bench, perft, uci};
 
 const USAGE: &str = "usage: stormefish                      play over UCI
        stormefish bench [depth]        nodes and speed on fixed positions
-       stormefish perft <depth> [fen]  count positions with the new move generator";
+       stormefish perft <depth> [fen]  count positions, to test move generation";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();

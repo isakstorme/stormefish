@@ -15,9 +15,10 @@ everyday commands, see [README.md](README.md).
    positions with `src/eval.rs`.
 5. The best move is printed as `bestmove`.
 
-Board representation, legal move generation and Zobrist hashing come from the
-[cozy-chess](https://crates.io/crates/cozy-chess) library, which uses bitboards:
-64-bit integers with one bit per square.
+The board (`src/position.rs`) and the legal move generator (`src/movegen.rs`) use
+bitboards: 64-bit integers with one bit per square. The engine needs no other
+libraries; [cozy-chess](https://crates.io/crates/cozy-chess) is only used to test
+them.
 
 ## Engine
 
@@ -116,8 +117,7 @@ move, while halving king safety or raising passed pawns or mobility by half
 made no significant difference. A test checks that every puzzle position scores
 the same with colours swapped.
 
-The file also holds the insufficient material check and the en passant helper
-used elsewhere.
+The file also holds the insufficient material check.
 
 ### `src/book.rs`: opening book
 
@@ -137,9 +137,7 @@ total nodes and the speed. Nothing depends on time or chance, so the node count
 is a fingerprint of the search. Changing the positions, depth or table size makes
 it incomparable with earlier versions.
 
-### `src/types.rs`, `bitboard.rs`, `attacks.rs`, `position.rs`, `movegen.rs`: own move generation
-
-A replacement for cozy-chess, not used by the engine yet.
+### `src/types.rs`, `bitboard.rs`, `attacks.rs`, `position.rs`, `movegen.rs`: board and move generation
 
 - `types.rs`: colours, pieces, squares (a1 = 0 to h8 = 63) and moves, with their
   UCI text. Castling is the king's move, e1g1, where cozy-chess uses e1h1.
@@ -149,12 +147,17 @@ A replacement for cozy-chess, not used by the engine yet.
   computes all the tables.
 - `position.rs`: the pieces as bitboards by type and by colour and as a list by
   square, plus the hash,
-  checking pieces and pinned pieces, all updated by `play`. It reads and writes
+  checking pieces and pinned pieces, all updated by `play`. `null_move` passes
+  the turn, for null move pruning. It reads and writes
   FEN. An en passant square is only kept when a legal capture exists, so
   positions that are equal under the repetition rule have the same hash.
 - `movegen.rs`: legal moves only. Checks limit where pieces may go, pins keep
   them on a line, and the king avoids attacked squares, so no move has to be
-  tried out first.
+  tried out first. `status` tells whether the game is won, drawn or still going.
+
+### `src/san.rs`: move notation
+
+Reads and writes moves like Nf3, for PGN files and the browser board.
 
 ### `src/perft.rs`: move generator test
 
@@ -264,7 +267,7 @@ the configuration into `lichess-bot/` and starts the bot.
 | --- | --- |
 | `book/stormeman.book` | The generated opening book, one position per line with moves and game counts. Do not edit it by hand. |
 | `lichess/config.yml` | Bot settings: engine options, accepted challenges, time controls and greetings. |
-| `Cargo.toml` | Package details, the single dependency (cozy-chess) and release optimisations (link-time optimisation, one codegen unit). |
+| `Cargo.toml` | Package details, the single dependency (cozy-chess, only for tests) and release optimisations (link-time optimisation, one codegen unit). |
 | `Cargo.lock` | Exact dependency versions. |
 | `.gitignore` | Keeps build output, downloaded games, tokens and the `lichess-bot/` checkout out of git. |
 | `README.md` | Setup and usage. |
@@ -292,7 +295,8 @@ The `tests/` folder holds tests that use the whole program:
   when playing, mate in one, `stop` after `go infinite`, and the null move
   `0000` when there is no legal move
 - `movegen.rs` checks our own move generator: the known perft counts of six
-  positions, and over 100,000 positions from random games against cozy-chess
+  positions, and over 100,000 positions from random games against cozy-chess,
+  with the moves played compared in Nf3 notation too
 - `puzzles.rs` checks that every puzzle solution in `puzzles/lichess.csv` is legal
 
 Strength is measured outside `cargo test`, because it takes minutes and the

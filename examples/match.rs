@@ -19,10 +19,10 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use cozy_chess::util::{display_uci_move, parse_uci_move};
-use cozy_chess::{Board, Color, GameStatus};
 use stormefish::eval::insufficient_material;
-use stormefish::search::all_moves;
+use stormefish::movegen::Status;
+use stormefish::position::Position;
+use stormefish::types::Color;
 
 struct Uci {
     child: Child,
@@ -92,18 +92,18 @@ fn random(n: usize) -> usize {
 /// Eight random plies, retried until the game is still going.
 fn random_opening() -> Vec<String> {
     'retry: loop {
-        let (mut board, mut moves) = (Board::default(), Vec::new());
+        let (mut board, mut moves) = (Position::default(), Vec::new());
         for _ in 0..8 {
-            let legal = all_moves(&board);
+            let legal = board.legal_moves();
             if legal.is_empty() {
                 continue 'retry;
             }
             let mv = legal[random(legal.len())];
-            moves.push(display_uci_move(&board, mv).to_string());
+            moves.push(mv.to_string());
             board.play(mv);
         }
         // Skip openings that are already lopsided.
-        if board.status() == GameStatus::Ongoing && stormefish::eval::evaluate(&board).abs() < 120 {
+        if board.status() == Status::Ongoing && stormefish::eval::evaluate(&board).abs() < 120 {
             return moves;
         }
     }
@@ -111,12 +111,12 @@ fn random_opening() -> Vec<String> {
 
 /// Returns the winner, or `None` for a draw.
 fn play(white: &mut Uci, black: &mut Uci, opening: &[String], ms: u64) -> Option<Color> {
-    let mut board = Board::default();
+    let mut board = Position::default();
     let mut seen: HashMap<u64, u32> = HashMap::new();
     let mut moves = opening.to_vec();
     for mv in opening {
-        *seen.entry(board.hash_without_ep()).or_default() += 1;
-        board.play(parse_uci_move(&board, mv).unwrap());
+        *seen.entry(board.hash()).or_default() += 1;
+        board.play(board.parse_move(mv).unwrap());
     }
     for engine in [&mut *white, &mut *black] {
         engine.send("ucinewgame");
@@ -125,11 +125,11 @@ fn play(white: &mut Uci, black: &mut Uci, opening: &[String], ms: u64) -> Option
     }
     loop {
         match board.status() {
-            GameStatus::Won => return Some(!board.side_to_move()),
-            GameStatus::Drawn => return None,
-            GameStatus::Ongoing => {}
+            Status::Won => return Some(!board.side_to_move()),
+            Status::Drawn => return None,
+            Status::Ongoing => {}
         }
-        let count = seen.entry(board.hash_without_ep()).or_default();
+        let count = seen.entry(board.hash()).or_default();
         *count += 1;
         if *count >= 3 || insufficient_material(&board) || moves.len() > 400 {
             return None;
@@ -140,9 +140,9 @@ fn play(white: &mut Uci, black: &mut Uci, opening: &[String], ms: u64) -> Option
         engine.send(&format!("go movetime {ms}"));
         let reply = engine.wait_for("bestmove");
         let text = reply.split_whitespace().nth(1).unwrap_or("");
-        match parse_uci_move(&board, text) {
-            Ok(mv) if board.is_legal(mv) => board.play(mv),
-            _ => {
+        match board.parse_move(text) {
+            Some(mv) => board.play(mv),
+            None => {
                 eprintln!("ILLEGAL MOVE {text:?} by {side:?} in {board}");
                 return Some(!side);
             }

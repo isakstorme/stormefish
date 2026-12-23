@@ -6,9 +6,10 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::io::{BufRead, BufReader, BufWriter, Write};
 
-use cozy_chess::util::{display_uci_move, parse_san_move};
-use cozy_chess::{Board, Color};
 use stormefish::book::key;
+use stormefish::position::Position;
+use stormefish::san::parse_san;
+use stormefish::types::Color;
 
 #[derive(Default)]
 struct Builder {
@@ -42,15 +43,14 @@ impl Builder {
             .map(|t| t.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.'))
             .map(|t| t.trim_end_matches(['!', '?']))
             .filter(|t| t.starts_with(|c: char| c.is_ascii_alphabetic()));
-        let mut board = Board::default();
+        let mut board = Position::default();
         for san in sans.take(self.max_ply) {
-            let Ok(mv) = parse_san_move(&board, san) else {
+            let Some(mv) = parse_san(&board, san) else {
                 eprintln!("warning: cannot read move {san:?} in {}", tag("Site"));
                 break;
             };
             if board.side_to_move() == us {
-                let uci = display_uci_move(&board, mv).to_string();
-                *self.positions.entry(key(&board)).or_default().entry(uci).or_default() += 1;
+                *self.positions.entry(key(&board)).or_default().entry(mv.to_string()).or_default() += 1;
             }
             board.play(mv);
         }

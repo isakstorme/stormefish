@@ -2,9 +2,11 @@
 //! move against cozy-chess.
 
 use cozy_chess::Board;
-use cozy_chess::util::display_uci_move;
+use cozy_chess::util::{display_san_move, display_uci_move};
 use stormefish::perft::perft;
 use stormefish::position::Position;
+use stormefish::san::{parse_san, to_san};
+use stormefish::types::Move;
 
 /// Standard test positions with their counts at depth 1, 2, 3, ...
 /// (https://www.chessprogramming.org/Perft_Results)
@@ -91,8 +93,12 @@ fn agrees_with_cozy_chess() {
                     break;
                 }
                 let (name, mv) = &expected[random(expected.len())];
+                let our_move: Move = name.parse().unwrap();
+                let san = to_san(&ours, our_move);
+                assert_eq!(san, display_san_move(&cozy, *mv).to_string(), "{fen}");
+                assert_eq!(parse_san(&ours, &san), Some(our_move), "{fen}");
                 cozy.play_unchecked(*mv);
-                ours.play(name.parse().unwrap());
+                ours.play(our_move);
             }
         }
     }

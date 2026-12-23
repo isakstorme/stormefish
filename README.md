@@ -146,17 +146,17 @@ little, so compare a few runs. Fewer nodes do not mean a stronger engine.
 
 ### Perft
 
-Stormefish has its own move generator, which the engine does not use yet: it still
-plays with the cozy-chess library. `perft` counts all positions a number of moves
-ahead with the new one, to check that it is correct and how fast it is:
+`perft` counts all positions a number of moves ahead, to check that the move
+generator is correct and how fast it is:
 
 ```sh
 cargo run --release --bin stormefish -- perft 5           # 4865609 from the start
 cargo run --release --bin stormefish -- perft 4 "<fen>"   # from another position
 ```
 
-`cargo test` checks the known counts and compares every move with cozy-chess. To
-compare the speed of the two:
+`cargo test` checks the known counts and compares every move with the
+[cozy-chess](https://crates.io/crates/cozy-chess) library, which only the tests
+use. To compare the speed of the two:
 
 ```sh
 cargo run --release --example compare_movegen
@@ -208,7 +208,8 @@ more games.
 | `src/attacks.rs` | Which squares each piece attacks (magic bitboards) |
 | `src/position.rs` | Board, FEN and playing moves |
 | `src/movegen.rs` | Legal move generation |
+| `src/san.rs` | Reads and writes moves like Nf3 |
 | `src/perft.rs` | Counts positions to test the move generator |
 | `src/bench.rs` | Benchmark: nodes and speed on fixed positions |
-| `src/main.rs` | Starts the engine or the bench |
+| `src/main.rs` | Starts the engine, the bench or perft |
 | `src/bin/bookgen.rs` | Builds the book from a PGN |

@@ -67,7 +67,32 @@ impl Iterator for Moves {
     }
 }
 
+/// Whether a game goes on. `Won` is for the side that just moved.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    Ongoing,
+    Won,
+    Drawn,
+}
+
 impl Position {
+    /// Checkmate, stalemate and the fifty-move rule. Repetition and insufficient
+    /// material are not included.
+    pub fn status(&self) -> Status {
+        let mut can_move = false;
+        self.generate_moves(|_| can_move = true);
+        match (can_move, self.checkers().is_empty()) {
+            (true, _) if self.halfmove_clock() < 100 => Status::Ongoing,
+            (false, false) => Status::Won,
+            _ => Status::Drawn,
+        }
+    }
+
+    /// Reads a move in UCI notation, if it is legal.
+    pub fn parse_move(&self, text: &str) -> Option<Move> {
+        text.parse().ok().filter(|&mv| self.is_legal(mv))
+    }
+
     /// Calls `visit` with the legal moves of each piece that has any. En passant
     /// comes in a call of its own.
     pub fn generate_moves(&self, mut visit: impl FnMut(PieceMoves)) {
@@ -188,6 +213,20 @@ impl Position {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn status_of_finished_games() {
+        for (fen, want) in [
+            ("7k/5KQ1/8/8/8/8/8/8 b - - 0 1", Status::Won),
+            ("7k/5K2/6Q1/8/8/8/8/8 b - - 0 1", Status::Drawn),
+            ("7k/8/8/8/8/8/8/K6R b - - 99 80", Status::Ongoing),
+            ("7k/8/8/8/8/8/8/K5R1 b - - 100 80", Status::Drawn),
+            // Checkmate comes before the fifty-move rule.
+            ("7k/5KQ1/8/8/8/8/8/8 b - - 100 80", Status::Won),
+        ] {
+            assert_eq!(fen.parse::<Position>().unwrap().status(), want, "{fen}");
+        }
+    }
 
     #[test]
     fn legal_moves_of_tricky_positions() {

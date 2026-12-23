@@ -144,6 +144,26 @@ impl Position {
         (self.attackers(self.king(self.side), occupied) & enemies).is_empty()
     }
 
+    pub fn is_en_passant(&self, mv: Move) -> bool {
+        self.en_passant == Some(mv.to) && self.piece_on(mv.from) == Some(Piece::Pawn)
+    }
+
+    pub fn is_capture(&self, mv: Move) -> bool {
+        self.colors(!self.side).has(mv.to) || self.is_en_passant(mv)
+    }
+
+    /// The position after passing the turn, or `None` when in check.
+    pub fn null_move(&self) -> Option<Position> {
+        if !self.checkers.is_empty() {
+            return None;
+        }
+        let mut next = self.clone();
+        next.set_en_passant(None);
+        next.halfmove_clock = next.halfmove_clock.saturating_add(1);
+        next.end_turn();
+        Some(next)
+    }
+
     /// Plays a move, which must be legal in this position.
     pub fn play(&mut self, mv: Move) {
         let us = self.side;
@@ -172,14 +192,18 @@ impl Position {
         if self.castling & !kept != 0 {
             self.set_castling(self.castling & kept);
         }
-        self.fullmove_number = self.fullmove_number.saturating_add(us as u16);
-        self.side = !us;
-        self.hash ^= KEYS.side;
-        self.find_checkers_and_pins();
+        self.end_turn();
         if piece == Piece::Pawn && mv.from.rank().abs_diff(mv.to.rank()) == 2 {
             let passed = Square::new(mv.to.file(), (mv.from.rank() + mv.to.rank()) / 2);
             self.offer_en_passant(passed);
         }
+    }
+
+    fn end_turn(&mut self) {
+        self.fullmove_number = self.fullmove_number.saturating_add(self.side as u16);
+        self.side = !self.side;
+        self.hash ^= KEYS.side;
+        self.find_checkers_and_pins();
     }
 
     fn add(&mut self, color: Color, piece: Piece, sq: Square) {
@@ -498,6 +522,17 @@ mod tests {
         assert_eq!(after(START_FEN, "e2e4").en_passant(), None);
         assert_eq!(after(START_FEN, "e2e4 a7a6 e4e5 d7d5").en_passant(), "d6".parse().ok());
         assert_eq!(after("8/8/8/8/k2p3R/8/4P3/4K3 w - - 0 1", "e2e4").en_passant(), None);
+    }
+
+    #[test]
+    fn null_move_only_passes_the_turn() {
+        let usable = "4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1";
+        let next = after(usable, "").null_move().unwrap();
+        assert_eq!(next, "4k3/8/8/3pP3/8/8/8/4K3 b - - 1 1".parse().unwrap());
+        // It finds the pins of the other side.
+        let pinned = "4k3/4n3/8/8/8/8/8/K3R3 w - - 0 1";
+        assert_eq!(after(pinned, "").null_move().unwrap().pinned().len(), 1);
+        assert!(after("4k3/8/8/8/8/8/8/K3R3 b - - 0 1", "").null_move().is_none());
     }
 
     #[test]

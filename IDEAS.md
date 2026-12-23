@@ -71,17 +71,29 @@ The bench command below can confirm that, so build it first.
       engine gets only about 1 ms per move below roughly 6 seconds. Find a better
       balance between strength and losing on time. Needs real time controls in
       the match runner to measure.
+- [ ] **Better time management** (`src/time.rs`): how long to think now depends
+      only on the clock, not on the position. Things to try, one at a time:
+      - Stop earlier when the best move has stayed the same for several depths,
+        and think longer when it keeps changing.
+      - Think longer when the score has dropped since the previous depth.
+      - Stop earlier when nearly all nodes went into the best move, so another
+        move is unlikely to replace it.
+      - Tune the numbers: planning for 30 more moves, three quarters of the
+        increment, the soft limit (3/5 of the target) and the hard limit (3 times
+        the target, at most a quarter of the clock).
+
+      Matches at a fixed time per move cannot show any of this, so build "Real
+      time controls in `examples/match.rs`" above first.
 - [x] **Richer evaluation:** pawn structure, king safety and mobility
 
 - [x] **Own move generation, step 1:** our own board and legal move generator
       next to cozy-chess (`src/position.rs`, `src/movegen.rs`), proven correct
       with perft. In perft about 5% faster than cozy-chess, or 20% when the last
       move is only counted (2026-12-22).
-- [ ] **Own move generation, step 2:** switch the engine and tools over to it,
-      and keep cozy-chess only for the tests. Needs reading SAN too
-      (`bookgen.rs`), and a match with `scripts/test_change.sh --sprt -10 0`.
-      Also solves "En passant in repetitions" below.
-- [ ] **Faster and staged move generation, after step 2:** things cozy-chess does
+- [x] **Own move generation, step 2:** the engine and tools use it, and
+      cozy-chess is only for the tests. The bench is about 9% faster per node
+      (2026-12-23).
+- [ ] **Faster and staged move generation:** things cozy-chess does
       not offer: generating the table move first, then captures, then quiets,
       only as needed, and incremental evaluation updated as moves are made. Check
       with perft and the bench.
@@ -131,15 +143,9 @@ past the horizon. These extensions are missing; test each with SPRT against
 Exact rules matter little for strength (no match would show these), but they
 make the search's draws match the game's.
 
-- [ ] **En passant in repetitions:** the search compares positions with
-  `hash_without_ep`, so it ignores en passant. A position where an en passant
-  capture was possible then counts as repeated when it comes back without it,
-  one occurrence early. Using `hash()` instead would be worse: cozy-chess records
-  the en passant square after every double pawn push, even when no pawn can
-  capture, so real repetitions would be missed. The exact rule, as in
-  Stockfish's `do_move`: count the en passant file only if a legal en passant
-  capture exists (an enemy pawn attacks the square, the push gives no
-  discovered check, and the capturing pawn is not pinned).
+- [x] **En passant in repetitions:** the position hash includes en passant only
+  when a legal capture exists, so a position where it was possible does not count
+  as repeated when it comes back without it.
 - [ ] **Bishops on the same colour:** `insufficient_material` only knows king
   against king with at most one minor piece. King and bishop against king and
   bishop, with both bishops on squares of the same colour, can never be

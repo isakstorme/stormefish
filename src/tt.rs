@@ -3,7 +3,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use cozy_chess::{Move, Piece, Square};
+use crate::types::{Move, Piece, Square};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Bound {
@@ -25,7 +25,7 @@ impl Entry {
     fn pack(self) -> u64 {
         let mv = self.mv.map_or(0, |m| {
             let promo = m.promotion.map_or(0, |p| p as u64 + 1);
-            1 | (m.from as u64) << 1 | (m.to as u64) << 7 | promo << 13
+            1 | (m.from.index() as u64) << 1 | (m.to.index() as u64) << 7 | promo << 13
         });
         let bound = match self.bound {
             Bound::Exact => 1,
@@ -37,11 +37,11 @@ impl Entry {
 
     fn unpack(data: u64) -> Entry {
         let mv = (data & 1 == 1).then(|| Move {
-            from: Square::index((data >> 1 & 63) as usize),
-            to: Square::index((data >> 7 & 63) as usize),
+            from: Square::from_index((data >> 1 & 63) as usize),
+            to: Square::from_index((data >> 7 & 63) as usize),
             promotion: match data >> 13 & 7 {
                 0 => None,
-                p => Some(Piece::index(p as usize - 1)),
+                p => Some(Piece::ALL[p as usize - 1]),
             },
         });
         let bound = match data >> 40 & 3 {
