@@ -7,12 +7,11 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use cozy_chess::util::{display_uci_move, parse_uci_move};
-use cozy_chess::{Board, Color};
-
 use crate::book::Book;
+use crate::position::Position;
 use crate::search::Searcher;
 use crate::time::Limits;
+use crate::types::Color;
 
 const DEFAULT_HASH_MB: usize = 64;
 const DEFAULT_OVERHEAD_MS: u64 = 50;
@@ -27,7 +26,7 @@ struct Engine {
     /// Whether "out of book" has been printed this game.
     left_book: bool,
     overhead: Duration,
-    board: Board,
+    board: Position,
     game: Vec<u64>,
 }
 
@@ -44,7 +43,7 @@ pub fn run() {
         own_book: true,
         left_book: false,
         overhead: Duration::from_millis(DEFAULT_OVERHEAD_MS),
-        board: Board::default(),
+        board: Position::default(),
         game: Vec::new(),
     };
     for line in io::stdin().lock().lines() {
@@ -128,7 +127,7 @@ impl Engine {
     fn set_position(&mut self, words: &[&str]) -> Result<(), String> {
         let split = words.iter().position(|&w| w == "moves").unwrap_or(words.len());
         let mut board = match words.first() {
-            Some(&"startpos") => Board::default(),
+            Some(&"startpos") => Position::default(),
             Some(&"fen") => {
                 let fen = words[1..split].join(" ");
                 fen.parse().map_err(|e| format!("invalid fen: {e}"))?
@@ -137,12 +136,9 @@ impl Engine {
         };
         let mut game = Vec::new();
         for text in words.iter().skip(split + 1) {
-            let mv = parse_uci_move(&board, text)
-                .ok()
-                .filter(|&mv| board.is_legal(mv))
-                .ok_or_else(|| format!("illegal move {text}"))?;
-            game.push(board.hash_without_ep());
-            board.play_unchecked(mv);
+            let mv = board.parse_move(text).ok_or_else(|| format!("illegal move {text}"))?;
+            game.push(board.hash());
+            board.play(mv);
         }
         self.board = board;
         self.game = game;
@@ -175,7 +171,7 @@ impl Engine {
         if self.own_book && playing && !infinite {
             if let Some(mv) = self.book.pick(&self.board) {
                 println!("info string book move");
-                println!("bestmove {}", display_uci_move(&self.board, mv));
+                println!("bestmove {mv}");
                 return;
             }
         }
@@ -197,7 +193,6 @@ impl Engine {
                     }
                     match best {
                         Some((mv, _)) => {
-                            let mv = display_uci_move(&board, mv);
                             if announce {
                                 println!("info string out of book, played {mv}");
                             }

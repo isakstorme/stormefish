@@ -6,6 +6,7 @@ pub mod eval;
 pub mod movegen;
 pub mod perft;
 pub mod position;
+pub mod san;
 pub mod search;
 pub mod time;
 mod tt;

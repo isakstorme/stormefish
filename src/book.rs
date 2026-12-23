@@ -8,10 +8,8 @@
 use std::collections::HashMap;
 use std::hash::{BuildHasher, RandomState};
 
-use cozy_chess::util::parse_uci_move;
-use cozy_chess::{Board, Move};
-
-use crate::eval::ep_square;
+use crate::position::Position;
+use crate::types::Move;
 
 const EMBEDDED: &str = include_str!("../book/stormeman.book");
 
@@ -51,13 +49,12 @@ impl Book {
     }
 
     /// Picks a book move at random, in proportion to the weights.
-    pub fn pick(&self, board: &Board) -> Option<Move> {
+    pub fn pick(&self, board: &Position) -> Option<Move> {
         let moves: Vec<(Move, u64)> = self
             .positions
             .get(&key(board))?
             .iter()
-            .filter_map(|(mv, w)| Some((parse_uci_move(board, mv).ok()?, *w)))
-            .filter(|&(mv, _)| board.is_legal(mv))
+            .filter_map(|(mv, w)| Some((board.parse_move(mv)?, *w)))
             .collect();
         let total: u64 = moves.iter().map(|m| m.1).sum();
         if total == 0 {
@@ -75,17 +72,11 @@ impl Book {
     }
 }
 
-/// Board, side, castling rights and en passant square. The latter is only
-/// included when the capture is legal, so that transpositions match.
-pub fn key(board: &Board) -> String {
+/// The first four FEN fields. The en passant square is only there when the capture
+/// is legal, so that transpositions match.
+pub fn key(board: &Position) -> String {
     let fen = board.to_string();
-    let mut fields = fen.split(' ');
-    let mut next = || fields.next().unwrap_or("-");
-    let (pieces, side, castling, ep) = (next(), next(), next(), next());
-    let ep_legal = ep_square(board).is_some_and(|target| {
-        board.generate_moves_for(board.pieces(cozy_chess::Piece::Pawn), |set| set.to.has(target))
-    });
-    format!("{pieces} {side} {castling} {}", if ep_legal { ep } else { "-" })
+    fen.split(' ').take(4).collect::<Vec<_>>().join(" ")
 }
 
 #[cfg(test)]
@@ -94,7 +85,7 @@ mod tests {
 
     #[test]
     fn picks_only_weighted_legal_moves() {
-        let start = Board::default();
+        let start = Position::default();
         let book = Book::parse(&format!("# note\n{}\te2e4:3 d2d4:0 e2e5:9\n", key(&start)));
         assert_eq!(book.len(), 1);
         for _ in 0..50 {
@@ -104,19 +95,19 @@ mod tests {
 
     #[test]
     fn key_ignores_unusable_en_passant() {
-        let mut board = Board::default();
+        let mut board = Position::default();
         board.play("e2e4".parse().unwrap());
         assert!(key(&board).ends_with("b KQkq -"));
-        let usable: Board = "4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1".parse().unwrap();
+        let usable: Position = "4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1".parse().unwrap();
         assert!(key(&usable).ends_with("w - d6"));
     }
 
     #[test]
     fn embedded_book_is_valid() {
         for (key, moves) in &Book::embedded().positions {
-            let board: Board = format!("{key} 0 1").parse().unwrap();
+            let board: Position = format!("{key} 0 1").parse().unwrap();
             for (mv, _) in moves {
-                assert!(board.is_legal(parse_uci_move(&board, mv).unwrap()), "{key} {mv}");
+                assert!(board.parse_move(mv).is_some(), "{key} {mv}");
             }
         }
     }

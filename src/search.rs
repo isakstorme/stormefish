@@ -4,15 +4,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use cozy_chess::util::display_uci_move;
-use cozy_chess::{
-    BitBoard, Board, Color, Move, Piece, Rank, Square, get_bishop_moves, get_king_moves,
-    get_knight_moves, get_pawn_attacks, get_rook_moves,
-};
-
-use crate::eval::{PIECE_VALUE, ep_square, evaluate, insufficient_material};
+use crate::bitboard::BitBoard;
+use crate::eval::{PIECE_VALUE, evaluate, insufficient_material};
+use crate::position::Position;
 use crate::time::Limits;
 use crate::tt::{Bound, Entry, Table};
+use crate::types::{Color, Move, Piece, Square};
 
 pub const MATE: i32 = 30_000;
 const INF: i32 = 31_000;
@@ -91,9 +88,9 @@ impl Searcher {
         self.nodes
     }
 
-    /// Finds the best move. `game` holds `hash_without_ep` of every earlier
+    /// Finds the best move. `game` holds the hash of every earlier
     /// position in the game. Returns `None` only if there are no legal moves.
-    pub fn search(&mut self, board: &Board, game: &[u64], limits: &Limits) -> Option<(Move, i32)> {
+    pub fn search(&mut self, board: &Position, game: &[u64], limits: &Limits) -> Option<(Move, i32)> {
         if self.helpers.is_empty() {
             return self.search_alone(board, game, limits);
         }
@@ -114,7 +111,7 @@ impl Searcher {
         result
     }
 
-    fn search_alone(&mut self, board: &Board, game: &[u64], limits: &Limits) -> Option<(Move, i32)> {
+    fn search_alone(&mut self, board: &Position, game: &[u64], limits: &Limits) -> Option<(Move, i32)> {
         let start = Instant::now();
         let (soft, hard) = limits.budget();
         self.deadline = hard.map(|t| start + t);
@@ -127,7 +124,7 @@ impl Searcher {
             *h /= 4;
         }
 
-        let legal = all_moves(board);
+        let legal = board.legal_moves();
         let mut best = *legal.first()?;
         let mut score = 0;
         let max_depth = limits.depth.unwrap_or(100).clamp(1, 100);
@@ -173,7 +170,7 @@ impl Searcher {
         Some((best, score))
     }
 
-    fn report(&self, board: &Board, depth: i32, score: i32, elapsed: Duration) {
+    fn report(&self, board: &Position, depth: i32, score: i32, elapsed: Duration) {
         let score = if score.abs() > MATE_BOUND {
             let plies = MATE - score.abs();
             format!("mate {}", (plies + 1) / 2 * score.signum())
@@ -186,8 +183,8 @@ impl Searcher {
         let mut next = self.root_best;
         for _ in 0..depth {
             let Some(mv) = next.filter(|&m| b.is_legal(m)) else { break };
-            pv += &format!(" {}", display_uci_move(&b, mv));
-            b.play_unchecked(mv);
+            pv += &format!(" {mv}");
+            b.play(mv);
             next = self.tt.load(b.hash()).and_then(|e| e.mv);
         }
         println!(
@@ -206,8 +203,8 @@ impl Searcher {
         self.stopped
     }
 
-    fn is_repetition(&self, board: &Board) -> bool {
-        let key = board.hash_without_ep();
+    fn is_repetition(&self, board: &Position) -> bool {
+        let key = board.hash();
         // `path` ends with the parent position, so same-side positions start two from the end.
         self.path
             .iter()
@@ -220,7 +217,7 @@ impl Searcher {
 
     fn pvs(
         &mut self,
-        board: &Board,
+        board: &Position,
         mut depth: i32,
         mut alpha: i32,
         mut beta: i32,
@@ -244,7 +241,7 @@ impl Searcher {
             }
             if board.halfmove_clock() >= 100 {
                 // Checkmate takes precedence over the fifty-move rule.
-                let mated = in_check && all_moves(board).is_empty();
+                let mated = in_check && board.legal_moves().is_empty();
                 return if mated { ply as i32 - MATE } else { 0 };
             }
             if ply >= MAX_PLY {
@@ -301,7 +298,7 @@ impl Searcher {
             if null_ok && depth >= 3 && eval >= beta && !heavy.is_empty() {
                 if let Some(next) = board.null_move() {
                     let r = 3 + depth / 4;
-                    self.path.push(board.hash_without_ep());
+                    self.path.push(board.hash());
                     let s = -self.pvs(&next, depth - 1 - r, -beta, -beta + 1, ply + 1, false);
                     self.path.pop();
                     if self.stopped {
@@ -314,7 +311,7 @@ impl Searcher {
             }
         }
 
-        let moves = all_moves(board);
+        let moves = board.legal_moves();
         if moves.is_empty() {
             return if in_check { ply as i32 - MATE } else { 0 };
         }
@@ -324,12 +321,12 @@ impl Searcher {
         let mut best = -INF;
         let mut best_move = None;
         let mut quiets: Vec<Move> = Vec::new();
-        self.path.push(board.hash_without_ep());
+        self.path.push(board.hash());
         for i in 0..scored.len() {
             let mv = pick(&mut scored, i);
-            let quiet = !is_capture(board, mv) && mv.promotion.is_none();
+            let quiet = !board.is_capture(mv) && mv.promotion.is_none();
             let mut next = board.clone();
-            next.play_unchecked(mv);
+            next.play(mv);
             let gives_check = !next.checkers().is_empty();
 
             if quiet && !pv_node && !in_check && !gives_check && best > -MATE_BOUND {
@@ -414,7 +411,7 @@ impl Searcher {
     }
 
     /// Resolves captures so the static evaluation is never taken mid-exchange.
-    fn quiesce(&mut self, board: &Board, mut alpha: i32, beta: i32, ply: usize) -> i32 {
+    fn quiesce(&mut self, board: &Position, mut alpha: i32, beta: i32, ply: usize) -> i32 {
         self.nodes += 1;
         if self.out_of_time() {
             return 0;
@@ -445,7 +442,7 @@ impl Searcher {
         }
         let mut best = -INF;
         let moves = if in_check {
-            let moves = all_moves(board);
+            let moves = board.legal_moves();
             if moves.is_empty() {
                 return ply as i32 - MATE;
             }
@@ -474,7 +471,7 @@ impl Searcher {
                 }
             }
             let mut next = board.clone();
-            next.play_unchecked(mv);
+            next.play(mv);
             let s = -self.quiesce(&next, -beta, -alpha, ply + 1);
             if self.stopped {
                 return 0;
@@ -498,7 +495,7 @@ impl Searcher {
         let bonus = (depth * depth * 16).min(1200);
         let table = &mut self.history[us as usize];
         let mut update = |m: Move, delta: i32| {
-            let h = &mut table[m.from as usize][m.to as usize];
+            let h = &mut table[m.from.index()][m.to.index()];
             *h += delta - *h * delta.abs() / 16_384;
         };
         update(mv, bonus);
@@ -509,7 +506,7 @@ impl Searcher {
 
     fn score_moves(
         &self,
-        board: &Board,
+        board: &Position,
         moves: &[Move],
         tt_move: Option<Move>,
         ply: usize,
@@ -520,7 +517,7 @@ impl Searcher {
             .map(|&mv| {
                 let score = if Some(mv) == tt_move {
                     1_000_000
-                } else if is_capture(board, mv) || mv.promotion == Some(Piece::Queen) {
+                } else if board.is_capture(mv) || mv.promotion == Some(Piece::Queen) {
                     let attacker = board.piece_on(mv.from).unwrap();
                     let gain = victim_value(board, mv) * 16 - attacker as i32
                         + mv.promotion.map_or(0, |p| PIECE_VALUE[p as usize]);
@@ -530,7 +527,7 @@ impl Searcher {
                 } else if self.killers[ply][1] == Some(mv) {
                     80_000
                 } else {
-                    self.history[us][mv.from as usize][mv.to as usize]
+                    self.history[us][mv.from.index()][mv.to.index()]
                 };
                 (score, mv)
             })
@@ -566,70 +563,39 @@ fn pick(moves: &mut [(i32, Move)], i: usize) -> Move {
     moves[i].1
 }
 
-pub fn all_moves(board: &Board) -> Vec<Move> {
-    let mut moves = Vec::with_capacity(48);
-    board.generate_moves(|set| {
-        moves.extend(set);
-        false
-    });
-    moves
-}
-
 /// Captures and queen promotions.
-fn noisy_moves(board: &Board) -> Vec<Move> {
-    let us = board.side_to_move();
-    let enemies = board.colors(!us);
-    let mut pawn_targets = enemies | Rank::Eighth.relative_to(us).bitboard();
-    if let Some(sq) = ep_square(board) {
-        pawn_targets |= sq.bitboard();
+fn noisy_moves(board: &Position) -> Vec<Move> {
+    let enemies = board.colors(!board.side_to_move());
+    let mut pawn_targets = enemies | BitBoard::rank(0) | BitBoard::rank(7);
+    if let Some(sq) = board.en_passant() {
+        pawn_targets |= BitBoard::from_square(sq);
     }
     let mut moves = Vec::with_capacity(16);
     board.generate_moves(|mut set| {
         set.to &= if set.piece == Piece::Pawn { pawn_targets } else { enemies };
-        moves.extend(set.into_iter().filter(|m| matches!(m.promotion, None | Some(Piece::Queen))));
-        false
+        moves.extend(set.moves().filter(|m| matches!(m.promotion, None | Some(Piece::Queen))));
     });
     moves
 }
 
-fn is_en_passant(board: &Board, mv: Move) -> bool {
-    ep_square(board) == Some(mv.to) && board.piece_on(mv.from) == Some(Piece::Pawn)
-}
-
-/// Castling is encoded as the king taking its own rook, so checking that the
-/// target is occupied is not enough.
-fn is_capture(board: &Board, mv: Move) -> bool {
-    board.colors(!board.side_to_move()).has(mv.to) || is_en_passant(board, mv)
-}
-
-fn victim_value(board: &Board, mv: Move) -> i32 {
-    if !is_capture(board, mv) {
+fn victim_value(board: &Position, mv: Move) -> i32 {
+    if !board.is_capture(mv) {
         return 0;
     }
     PIECE_VALUE[board.piece_on(mv.to).unwrap_or(Piece::Pawn) as usize]
 }
 
-fn attackers(board: &Board, sq: Square, occ: BitBoard) -> BitBoard {
-    let queens = board.pieces(Piece::Queen);
-    (get_pawn_attacks(sq, Color::White) & board.colored_pieces(Color::Black, Piece::Pawn))
-        | (get_pawn_attacks(sq, Color::Black) & board.colored_pieces(Color::White, Piece::Pawn))
-        | (get_knight_moves(sq) & board.pieces(Piece::Knight))
-        | (get_king_moves(sq) & board.pieces(Piece::King))
-        | (get_bishop_moves(sq, occ) & (board.pieces(Piece::Bishop) | queens))
-        | (get_rook_moves(sq, occ) & (board.pieces(Piece::Rook) | queens))
-}
-
 /// Static exchange evaluation: material won by `mv` if both sides keep
 /// recapturing on the target square with their least valuable piece.
-fn see(board: &Board, mv: Move) -> i32 {
+fn see(board: &Position, mv: Move) -> i32 {
     let mut gain = [0i32; 34];
     let mut depth = 0;
     let mut side = board.side_to_move();
     let mut from = mv.from;
     let mut piece = board.piece_on(from).unwrap();
     let mut occ = board.occupied();
-    if is_en_passant(board, mv) {
-        occ ^= Square::new(mv.to.file(), mv.from.rank()).bitboard();
+    if board.is_en_passant(mv) {
+        occ ^= BitBoard::from_square(Square::new(mv.to.file(), mv.from.rank()));
     }
     gain[0] = victim_value(board, mv);
     loop {
@@ -638,12 +604,12 @@ fn see(board: &Board, mv: Move) -> i32 {
         if gain[depth].max(-gain[depth - 1]) < 0 {
             break;
         }
-        occ ^= from.bitboard();
+        occ ^= BitBoard::from_square(from);
         side = !side;
-        let available = attackers(board, mv.to, occ) & occ & board.colors(side);
+        let available = board.attackers(mv.to, occ) & occ & board.colors(side);
         let Some(next) = Piece::ALL
             .into_iter()
-            .find_map(|p| (available & board.pieces(p)).next_square().map(|sq| (p, sq)))
+            .find_map(|p| (available & board.pieces(p)).first().map(|sq| (p, sq)))
         else {
             break;
         };
@@ -708,17 +674,32 @@ mod tests {
     #[test]
     fn detects_repetition() {
         let mut s = Searcher::new(1, Arc::default());
-        let mut board = Board::default();
+        let mut board = Position::default();
         for mv in ["g1f3", "g8f6", "f3g1", "f6g8"] {
             assert!(!s.is_repetition(&board));
-            s.path.push(board.hash_without_ep());
+            s.path.push(board.hash());
             board.play(mv.parse().unwrap());
         }
         assert!(s.is_repetition(&board));
         // A pawn move makes every earlier position unreachable.
-        s.path.push(board.hash_without_ep());
+        s.path.push(board.hash());
         board.play("e2e4".parse().unwrap());
         assert!(!s.is_repetition(&board));
     }
 
+    #[test]
+    fn lost_en_passant_is_not_a_repetition() {
+        let mut s = Searcher::new(1, Arc::default());
+        let mut board = Position::default();
+        let mut play = |moves: &str| {
+            for mv in moves.split(' ') {
+                s.path.push(board.hash());
+                board.play(mv.parse().unwrap());
+            }
+            s.is_repetition(&board)
+        };
+        // The same pieces come back, but e5xd6 is no longer possible.
+        assert!(!play("e2e4 a7a6 e4e5 d7d5 g1f3 b8c6 f3g1 c6b8"));
+        assert!(play("g1f3 b8c6 f3g1 c6b8"));
+    }
 }

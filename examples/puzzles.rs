@@ -11,8 +11,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use cozy_chess::util::{display_uci_move, parse_uci_move};
-use cozy_chess::{Board, GameStatus};
+use stormefish::movegen::Status;
+use stormefish::position::Position;
 use stormefish::search::Searcher;
 use stormefish::time::Limits;
 
@@ -39,24 +39,23 @@ fn parse(line: &str) -> Option<Puzzle<'_>> {
 
 fn solve(searcher: &mut Searcher, puzzle: &Puzzle, limits: &Limits) -> Result<(), Miss> {
     searcher.new_game();
-    let mut board: Board = puzzle.fen.parse().expect("invalid position");
+    let mut board: Position = puzzle.fen.parse().expect("invalid position");
     let mut earlier = Vec::new();
     for (i, text) in puzzle.moves.iter().enumerate() {
-        let expected = parse_uci_move(&board, text).expect("invalid move");
+        let expected = board.parse_move(text).expect("invalid move");
         // The opponent moves first, so the solver has every second move.
         if i % 2 == 1 {
             let (mv, _) = searcher.search(&board, &earlier, limits).expect("no legal moves");
             if mv != expected {
                 let mut next = board.clone();
                 next.play(mv);
-                if next.status() == GameStatus::Won {
+                if next.status() == Status::Won {
                     return Ok(());
                 }
-                let played = display_uci_move(&board, mv).to_string();
-                return Err(Miss { played, expected: text.to_string() });
+                return Err(Miss { played: mv.to_string(), expected: text.to_string() });
             }
         }
-        earlier.push(board.hash_without_ep());
+        earlier.push(board.hash());
         board.play(expected);
     }
     Ok(())

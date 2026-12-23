@@ -8,29 +8,31 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use cozy_chess::util::{display_san_move, display_uci_move, parse_uci_move};
-use cozy_chess::{Board, GameStatus};
 use stormefish::book::Book;
 use stormefish::eval::insufficient_material;
-use stormefish::search::{Searcher, all_moves};
+use stormefish::movegen::Status;
+use stormefish::position::Position;
+use stormefish::san::to_san;
+use stormefish::search::Searcher;
 use stormefish::time::Limits;
+use stormefish::types::Color;
 
 const PAGE: &str = include_str!("play.html");
 const ADDRESS: &str = "127.0.0.1:8123";
 
 struct Game {
-    board: Board,
+    board: Position,
     /// Hashes of all positions before the current one.
     earlier: Vec<u64>,
     sans: Vec<String>,
 }
 
 fn replay(moves: &str) -> Option<Game> {
-    let mut game = Game { board: Board::default(), earlier: Vec::new(), sans: Vec::new() };
+    let mut game = Game { board: Position::default(), earlier: Vec::new(), sans: Vec::new() };
     for text in moves.split(',').filter(|m| !m.is_empty()) {
-        let mv = parse_uci_move(&game.board, text).ok().filter(|&m| game.board.is_legal(m))?;
-        game.sans.push(display_san_move(&game.board, mv).to_string());
-        game.earlier.push(game.board.hash_without_ep());
+        let mv = game.board.parse_move(text)?;
+        game.sans.push(to_san(&game.board, mv));
+        game.earlier.push(game.board.hash());
         game.board.play(mv);
     }
     Some(game)
@@ -38,16 +40,16 @@ fn replay(moves: &str) -> Option<Game> {
 
 impl Game {
     fn result(&self) -> (&'static str, &'static str) {
-        let key = self.board.hash_without_ep();
+        let key = self.board.hash();
         match self.board.status() {
-            GameStatus::Won if self.board.side_to_move() == cozy_chess::Color::White => {
+            Status::Won if self.board.side_to_move() == Color::White => {
                 ("0-1", "Checkmate, Black wins")
             }
-            GameStatus::Won => ("1-0", "Checkmate, White wins"),
-            GameStatus::Drawn if all_moves(&self.board).is_empty() => {
+            Status::Won => ("1-0", "Checkmate, White wins"),
+            Status::Drawn if self.board.legal_moves().is_empty() => {
                 ("1/2-1/2", "Draw by stalemate")
             }
-            GameStatus::Drawn => ("1/2-1/2", "Draw by the fifty-move rule"),
+            Status::Drawn => ("1/2-1/2", "Draw by the fifty-move rule"),
             _ if insufficient_material(&self.board) => ("1/2-1/2", "Draw, not enough material"),
             _ if self.earlier.iter().filter(|&&k| k == key).count() >= 2 => {
                 ("1/2-1/2", "Draw by repetition")
@@ -61,8 +63,8 @@ impl Game {
             items.iter().map(|s| format!("\"{s}\"")).collect::<Vec<_>>().join(",")
         };
         let (result, text) = self.result();
-        let legal = if result == "*" { all_moves(&self.board) } else { Vec::new() };
-        let legal = legal.iter().map(|&m| display_uci_move(&self.board, m).to_string()).collect();
+        let legal = if result == "*" { self.board.legal_moves() } else { Vec::new() };
+        let legal = legal.iter().map(|m| m.to_string()).collect();
         format!(
             r#"{{"fen":"{}","check":{},"result":"{result}","text":"{text}","legal":[{}],"sans":[{}]}}"#,
             self.board,
@@ -100,7 +102,7 @@ fn handle(mut stream: TcpStream, searcher: &Mutex<Searcher>, book: &Book) -> std
                 let mut searcher = searcher.lock().unwrap();
                 searcher.search(&game.board, &game.earlier, &limits).map(|r| r.0)
             });
-            let mv = mv.map(|m| display_uci_move(&game.board, m).to_string()).unwrap_or_default();
+            let mv = mv.map(|m| m.to_string()).unwrap_or_default();
             ("200 OK", "application/json", format!(r#"{{"move":"{mv}"}}"#))
         }
         _ => ("404 Not Found", "text/plain", "not found".to_owned()),
