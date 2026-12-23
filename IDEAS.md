@@ -79,11 +79,10 @@ The bench command below can confirm that, so build it first.
       from positions with known scores. The cost: nobody can read why it likes a
       move. Its steps, each its own pull request:
       1. *Data:* tens of millions of positions with a score and the result of the
-         game, 100 million or more later. Two sources to compare: Stormefish against
-         itself with a fixed, small number of nodes per move and varied openings; or
-         the positions with Stockfish evaluations that Lichess publishes (CC0), which
-         need no computing but teach it Stockfish's judgement. Leave out positions in
-         check and those where the best move is a capture. Store them compactly.
+         game, 100 million or more later. Start with Stormefish against itself, with
+         a fixed, small number of nodes per move and varied openings, so that the
+         network is entirely its own. Leave out positions in check and those where
+         the best move is a capture. Store them compactly.
       2. *Training:* start small: 768 inputs (piece, colour and square) seen from both
          sides, one hidden layer of 128 to 256, one output. Use an existing trainer,
          such as bullet (Rust), after checking its license, and keep some games apart
@@ -98,6 +97,13 @@ The bench command below can confirm that, so build it first.
       5. *Repeat:* let the stronger engine make new data, train again, and try larger
          networks. Tune the margins for pruning in the search again, since they depend
          on the scale of the evaluation.
+
+      Later, compare with a network trained on the published self-play games of
+      Leela Chess Zero. Trinity (<https://github.com/ayman803/trinity>), also in Rust,
+      reports +218 Elo against its previous version from changing to them, its
+      largest gain. Check the license of the data first. The knowledge would then
+      come from Leela, so say so in the README. Trinity is GPL: do not copy its code.
+      The positions with Stockfish evaluations from Lichess (CC0) are another option.
 
       Document where data and weights come from, and keep the training settings in
       the repository, so a network can be made again. Cloud matches (above) would help.
@@ -124,6 +130,9 @@ The bench command below can confirm that, so build it first.
       Test with a clock (the default): a fixed time per move cannot show any of
       this.
 - [x] **Richer evaluation:** pawn structure, king safety and mobility
+- [ ] **Test the pruning rules by removing them** (`src/search.rs`), one at a time,
+      with the quick test. Trinity reports about +60 Elo each from removing razoring
+      and futility pruning in quiescence search. Do it again after a new evaluation.
 - [ ] **Automatic weight tuning** (`examples/`, Texel tuning): the piece values and
       square tables are the published PeSTO ones, and most other evaluation weights
       were chosen by hand. Tune them all together, king danger included:
