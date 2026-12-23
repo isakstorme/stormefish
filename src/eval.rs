@@ -1,5 +1,5 @@
 //! Static evaluation: tapered piece-square tables (PeSTO values) plus pawn
-//! structure, mobility, rooks on open files, king safety and a bishop-pair
+//! structure, mobility, rooks on open files, king attack and danger and a bishop-pair
 //! bonus. Scores are centipawns from the side to move's view.
 
 use crate::attacks;
@@ -176,6 +176,23 @@ const ROOK_OPEN: (i32, i32) = (30, 10);
 const ROOK_SEMI_OPEN: (i32, i32) = (12, 8);
 /// Weight of each attacked square around the king, by attacking piece.
 const KING_ATTACK: [i32; 4] = [2, 2, 3, 5];
+// Dangers to a king. The weights were fitted to Stockfish's evaluations of 223,000
+// quiet positions from Lichess games. Fitted to the results of the games instead,
+// they were about twice as large for some terms and lost matches: people defend worse
+// than engines.
+/// A file without pawns, when the enemy has a rook or queen.
+const KING_FILE_OPEN: (i32, i32) = (-37, -10);
+const NEXT_FILE_OPEN: (i32, i32) = (-25, 0);
+/// The nearest enemy pawn on a file, by how many ranks it is ahead of the king.
+const STORM: [(i32, i32); 5] = [(0, 0), (-21, 0), (-21, 0), (-20, -3), (0, 0)];
+/// Such a pawn standing right in front of our own.
+const STORM_BLOCKED: (i32, i32) = (25, -15);
+/// Each square next to the king that is attacked, and defended only by the king.
+const RING_UNDEFENDED: (i32, i32) = (-17, 0);
+/// Each square next to the king that is attacked twice.
+const RING_TWICE: (i32, i32) = (-22, -5);
+/// A square from which a knight, bishop, rook or queen can safely give check.
+const SAFE_CHECK: [(i32, i32); 4] = [(-87, -17), (-3, -44), (-45, -17), (-24, -68)];
 const TEMPO: (i32, i32) = (10, 5);
 
 /// Penalty for attacks on the king zone, by accumulated attack weight.
@@ -229,8 +246,66 @@ fn distance(a: Square, b: Square) -> i32 {
     a.file().abs_diff(b.file()).max(a.rank().abs_diff(b.rank())) as i32
 }
 
-/// (middlegame, endgame) score of `color`'s pieces, beyond the tables.
-fn terms(board: &Position, color: Color) -> (i32, i32) {
+/// The squares one side attacks.
+struct Attacked {
+    by_pawns_and_pieces: BitBoard,
+    /// By at least two of the pawns, the pieces and the king.
+    twice: BitBoard,
+    /// By knights, bishops, rooks and queens.
+    by_piece: [BitBoard; 4],
+}
+
+/// (middlegame, endgame) score for the dangers to `color`'s king.
+fn king_danger(board: &Position, color: Color, ours: &Attacked, theirs: &Attacked) -> (i32, i32) {
+    let them = !color;
+    let king = board.king(color);
+    let occ = board.occupied();
+    let (mut mg, mut eg) = (0, 0);
+    let mut add = |(m, e): (i32, i32), n: i32| {
+        mg += m * n;
+        eg += e * n;
+    };
+
+    let our_pawns = board.colored_pieces(color, Piece::Pawn);
+    let their_pawns = board.colored_pieces(them, Piece::Pawn);
+    let heavy = board.colors(them) & (board.pieces(Piece::Rook) | board.pieces(Piece::Queen));
+    let ahead = |sq: Square| match color {
+        Color::White => sq.rank() as i32 - king.rank() as i32,
+        Color::Black => king.rank() as i32 - sq.rank() as i32,
+    };
+    // The king's file and those next to it, or the three nearest at the edge.
+    let middle = king.file().clamp(1, 6);
+    for file in middle - 1..=middle + 1 {
+        let (our_file, their_file) = (our_pawns & BitBoard::file(file), their_pawns & BitBoard::file(file));
+        if !heavy.is_empty() && (our_file | their_file).is_empty() {
+            add(if file == king.file() { KING_FILE_OPEN } else { NEXT_FILE_OPEN }, 1);
+        }
+        if let Some(distance @ 1..=4) = their_file.map(ahead).filter(|&n| n > 0).min() {
+            add(STORM[distance as usize], 1);
+            if our_file.map(ahead).filter(|&n| n > 0).min() == Some(distance - 1) {
+                add(STORM_BLOCKED, 1);
+            }
+        }
+    }
+
+    let ring = attacks::king(king);
+    let undefended = !ours.by_pawns_and_pieces;
+    let attacked = theirs.by_pawns_and_pieces | attacks::king(board.king(them));
+    add(RING_UNDEFENDED, (ring & attacked & undefended).len() as i32);
+    add(RING_TWICE, (ring & theirs.twice).len() as i32);
+    // Squares from which they can check without being captured.
+    let safe = !board.colors(them) & undefended & (!ring | theirs.twice);
+    let (diagonal, straight) = (attacks::bishop(king, occ), attacks::rook(king, occ));
+    let from = [attacks::knight(king), diagonal, straight, diagonal | straight];
+    for i in 0..4 {
+        add(SAFE_CHECK[i], !(from[i] & theirs.by_piece[i] & safe).is_empty() as i32);
+    }
+    (mg, eg)
+}
+
+/// (middlegame, endgame) score of `color`'s pieces, beyond the tables, and the
+/// squares they attack.
+fn terms(board: &Position, color: Color) -> ((i32, i32), Attacked) {
     let them = !color;
     let occ = board.occupied();
     let ours = board.colors(color);
@@ -274,6 +349,13 @@ fn terms(board: &Position, color: Color) -> (i32, i32) {
     let safe = !ours & !attacks::pawns(them, their_pawns);
     let zone = attacks::king(their_king) | BitBoard::from_square(their_king);
     let (mut attack, mut attackers) = (0, 0);
+    let by_pawns = attacks::pawns(color, our_pawns);
+    let by_king = attacks::king(our_king);
+    let mut attacked = Attacked {
+        by_pawns_and_pieces: by_pawns,
+        twice: by_pawns & by_king,
+        by_piece: [BitBoard::EMPTY; 4],
+    };
     for (i, piece) in [Piece::Knight, Piece::Bishop, Piece::Rook, Piece::Queen].into_iter().enumerate() {
         for sq in board.colored_pieces(color, piece) {
             let moves = match piece {
@@ -282,6 +364,9 @@ fn terms(board: &Position, color: Color) -> (i32, i32) {
                 Piece::Rook => attacks::rook(sq, occ),
                 _ => attacks::bishop(sq, occ) | attacks::rook(sq, occ),
             };
+            attacked.twice |= (attacked.by_pawns_and_pieces | by_king) & moves;
+            attacked.by_pawns_and_pieces |= moves;
+            attacked.by_piece[i] |= moves;
             let (m, e, free) = MOBILITY[i];
             add((m, e), (moves & safe).len() as i32 - free as i32);
             let hits = (moves & zone).len() as i32;
@@ -301,7 +386,7 @@ fn terms(board: &Position, color: Color) -> (i32, i32) {
     if attackers >= 2 && !board.colored_pieces(color, Piece::Queen).is_empty() {
         mg += SAFETY[attack.min(63) as usize];
     }
-    (mg, eg)
+    ((mg, eg), attacked)
 }
 
 pub fn evaluate(board: &Position) -> i32 {
@@ -322,10 +407,14 @@ pub fn evaluate(board: &Position) -> i32 {
             mg += sign * BISHOP_PAIR.0;
             eg += sign * BISHOP_PAIR.1;
         }
-        let (m, e) = terms(board, color);
-        mg += sign * m;
-        eg += sign * e;
     }
+    let (white, white_attacks) = terms(board, Color::White);
+    let (black, black_attacks) = terms(board, Color::Black);
+    let white_king = king_danger(board, Color::White, &white_attacks, &black_attacks);
+    let black_king = king_danger(board, Color::Black, &black_attacks, &white_attacks);
+    let sign = if us == Color::White { 1 } else { -1 };
+    mg += sign * (white.0 + white_king.0 - black.0 - black_king.0);
+    eg += sign * (white.1 + white_king.1 - black.1 - black_king.1);
     let phase = phase.min(24);
     (mg * phase + eg * (24 - phase)) / 24
 }
@@ -360,6 +449,24 @@ mod tests {
         assert!(eval("4k3/8/8/8/3P4/8/8/4K3 w - - 0 1") > eval("4k3/8/2p5/8/3P4/8/8/4K3 w - - 0 1") + 100);
         // Doubled pawns are worth less than two healthy ones.
         assert!(eval("4k3/8/8/8/8/3P4/3P4/4K3 w - - 0 1") < eval("4k3/8/8/8/8/8/3PP3/4K3 w - - 0 1"));
+    }
+
+    #[test]
+    fn sees_dangers_to_a_king() {
+        let danger = |fen: &str| {
+            let board = fen.parse().unwrap();
+            let [white, black] = [Color::White, Color::Black].map(|color| terms(&board, color).1);
+            king_danger(&board, Color::White, &white, &black).0
+        };
+        let calm = danger("3qk3/6pp/8/8/8/8/5PPP/6K1 w - - 0 1");
+        assert_eq!(calm, SAFE_CHECK[3].0);
+        // The rooks guard d1, the only square for a check.
+        assert_eq!(danger("3qk3/6pp/8/8/8/8/5PPP/2RR2K1 w - - 0 1"), 0);
+        // No pawns on the g file, so the queen can check on g5.
+        assert_eq!(danger("3qk3/7p/8/8/8/8/5P1P/2RR2K1 w - - 0 1"), KING_FILE_OPEN.0 + SAFE_CHECK[3].0);
+        // A pawn storm, and the same pawn stopped by ours.
+        assert_eq!(danger("4k3/8/8/8/7p/8/5PP1/6K1 w - - 0 1"), STORM[3].0);
+        assert_eq!(danger("4k3/8/8/8/7p/7P/5PP1/6K1 w - - 0 1"), STORM[3].0 + STORM_BLOCKED.0);
     }
 
     /// The same position with colours swapped and the board flipped.

@@ -109,13 +109,39 @@ come off.
 | Mobility | For knights, bishops, rooks and queens: the number of squares they can move to that are not attacked by enemy pawns, compared with a typical number. |
 | Rooks on open files | +30/+10 on a file with no pawns, +12/+8 on a file without own pawns. |
 | King safety | Counts attacks by knights, bishops, rooks and queens on the squares around the enemy king, weighted by piece. Only counted with two or more attackers and our queen on the board, and only in the middlegame. A table turns the total into a bonus that grows faster than linearly, up to 500 centipawns. |
+| King danger | Penalties for the king's own side: files without pawns on and next to the king's file while the enemy has a rook or queen, enemy pawns close in front of it (less when blocked by ours), squares next to it that are attacked but not defended or attacked twice, and squares from which an enemy piece can safely give check. |
 | Tempo | +10/+5 for the side to move. |
 
-There is no neural network. The values were chosen by hand and checked with
-matches: the extra terms beat the plain tables by about 140 Elo at 100 ms per
+There is no neural network. The king danger weights were fitted to Stockfish's
+evaluations of 223,000 quiet positions from Lichess games. Fitting to the results of
+the games made them too large, and lost matches. The other values were chosen by hand
+and checked with matches: the extra terms beat the plain tables by about 140 Elo at 100 ms per
 move, while halving king safety or raising passed pawns or mobility by half
 made no significant difference. A test checks that every puzzle position scores
 the same with colours swapped.
+
+**How the king danger weights were found.** They were fitted by a program, not by
+hand:
+
+1. *Positions:* 223,000 from the first 400 MB of the Lichess database for November
+   2026, from games between players rated 1800 or more, without bullet games and
+   losses on time. Every third position after the first 14 plies was used, if it was
+   quiet (not in check, no capture or promotion just before or after) and the file
+   had a Stockfish evaluation for it.
+2. *Counts:* for each king, how often each danger occurs, White minus Black. Of 26
+   candidates, 11 were kept.
+3. *Fit:* the rest of the evaluation stayed fixed. The weights, a middlegame and an
+   endgame value for each danger, were adjusted by gradient descent (Adam, 600
+   steps) until the evaluation gave winning chances as close as possible to
+   Stockfish's. Both scores are turned into chances with a logistic curve, and the
+   error is the cross-entropy.
+4. *Check:* a tenth of the games was kept out of the fit, and the error fell there
+   too. The weights were then rounded, and very small ones set to zero.
+5. *Matches:* several versions played `main`, and the best was kept. A better fit
+   alone proves little: weights fitted to the results of human games lost matches.
+
+The fitting program was an experiment and is not in the repository. `IDEAS.md` has
+the plan for a proper one that tunes all weights.
 
 The file also holds the insufficient material check.
 
@@ -293,7 +319,7 @@ Three things exist locally but are not in git: `lichess.token` (secret),
 - `search.rs`: finding mates (also with four threads), positions without legal
   moves, exchange evaluation, repetition, time budgets, and packing of table
   entries
-- `eval.rs`: symmetry between colours (every puzzle position scores the same
+- `eval.rs`: dangers to a king, symmetry between colours (every puzzle position scores the same
   with colours swapped), passed and doubled pawns, and insufficient material
 - `book.rs`: move picking, position keys, and that every move in the book is legal
 
