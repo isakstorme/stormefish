@@ -245,6 +245,21 @@ first 8 to 12 moves of each side in games between players rated 2200 or more,
 without bullet and without duplicates, kept when Stockfish scores them within half a
 pawn of equal.
 
+### `examples/selfplay.rs`: training data
+Stormefish plays fast games against itself, to train a neural network on. Each game
+starts with part of an opening from `openings/lichess.txt` and four random moves,
+and is skipped if one side is then more than 3 pawns ahead. Every move gets a fixed
+number of nodes (5,000), so the games are the same on any computer, and one game
+uses one thread. A game ends by the rules, when one side is 10 pawns ahead for 6
+plies in a row, or as a draw when the score stays level for 12 plies late in the
+game.
+
+It saves the positions where the side to move is not in check and the best move is
+not a capture or promotion, with the score of the search and the result of the
+game: 32 bytes each. `check` looks for errors in a file and compares scores with
+results, and `text` prints it in a format that the trainer
+[bullet](https://github.com/jw1912/bullet) (MIT) reads.
+
 ### `examples/play.rs` and `examples/play.html`: play in the browser
 
 `play.rs` is a small HTTP server built on the standard library, reachable only

@@ -16,6 +16,10 @@ test = true
 name = "openings"
 test = true
 
+[[example]]
+name = "selfplay"
+test = true
+
 [profile.release]
 lto = true
 codegen-units = 1
