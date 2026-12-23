@@ -3,9 +3,12 @@
 # builds both and plays them against each other with SPRT (see examples/match.rs)
 # until the result is clear.
 #
-#   scripts/test_change.sh [--base <git ref>] [--sprt <elo0> <elo1>]
+#   scripts/test_change.sh [--quick] [--base <git ref>] [--sprt <elo0> <elo1>]
 #                          [--games <max>] [--time <time>] [--threads N]
 #
+# --quick  only look for a big gain: --sprt 0 30 --time 50 --games 2000, unless you
+#          give those yourself. Usually takes a few hundred games. A pass is good
+#          evidence of a gain; a fail only means it is not a big one.
 # --base   what to compare with (default main)
 # --sprt   the question asked (default 0 10: does it gain about 10 Elo?). Use
 #          -10 0 for a simplification that only must not lose strength.
@@ -25,11 +28,19 @@ sprt=(0 10)
 games=20000
 time=5+0.05
 threads=$(( $(nproc) / 2 > 0 ? $(nproc) / 2 : 1 ))
+for arg in "$@"; do
+    if [[ $arg == --quick ]]; then
+        sprt=(0 30)
+        games=2000
+        time=50
+    fi
+done
 while [[ $# -gt 0 ]]; do
     case $1 in
         --base | --games | --time | --threads)
             [[ $# -ge 2 ]] || { echo "$1 needs a value" >&2; exit 2; }
             declare "${1#--}=$2"; shift 2 ;;
+        --quick) shift ;; # handled above, so that other options win
         --sprt)
             [[ $# -ge 3 ]] || { echo "--sprt needs two values" >&2; exit 2; }
             sprt=("$2" "$3"); shift 3 ;;

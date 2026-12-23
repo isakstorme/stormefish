@@ -72,6 +72,15 @@ The bench command below can confirm that, so build it first.
       engine gets only about 1 ms per move below roughly 6 seconds. Find a better
       balance between strength and losing on time. Test with a clock
       without increment, such as `10+0`.
+- [ ] **King shelter** (`src/eval.rs`): king safety only counts attacks on the
+      squares around the king, not how open its position is. Add, one at a time:
+      - a penalty for missing or advanced pawns in front of the king;
+      - a penalty for open and half-open files on and next to the king's file,
+        larger while the opponent has rooks and a queen.
+
+      Example: <https://lichess.org/h4AdusH0>, where 14. Qxb7 opened the b-file
+      to Stormefish's own king. At depth 22 it gave -0.10, Stockfish -3.1 after
+      the move. `r2q1rk1/pp3pbp/4b1p1/2pQn3/5B2/2NP3P/PP3PP1/2KR1B1R w - - 2 14`
 - [ ] **Better time management** (`src/time.rs`): how long to think now depends
       only on the clock, not on the position. Things to try, one at a time:
       - Stop earlier when the best move has stayed the same for several depths,
@@ -86,6 +95,18 @@ The bench command below can confirm that, so build it first.
       Test with a clock (the default): a fixed time per move cannot show any of
       this.
 - [x] **Richer evaluation:** pawn structure, king safety and mobility
+- [ ] **Automatic weight tuning** (Texel tuning): the piece values and square
+      tables are the published PeSTO ones, and the other evaluation weights were
+      chosen by hand. Tune them together instead:
+      - Collect several hundred thousand quiet positions with the result of their
+        game, for example from the Lichess database (CC0). Take only a few per
+        game, and keep some games apart to check for overfitting.
+      - Adjust all weights to make the evaluation, turned into an expected score,
+        predict the results as well as possible.
+      - Confirm the new weights with a match.
+
+      Add missing terms such as king shelter first: tuning only adjusts what the
+      evaluation already looks at. Tune again after adding terms.
 
 - [x] **Own move generation, step 1:** our own board and legal move generator
       next to cozy-chess (`src/position.rs`, `src/movegen.rs`), proven correct
