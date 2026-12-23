@@ -51,6 +51,14 @@ The bench command below can confirm that, so build it first.
       solved
 - [x] **Rating ladder:** estimate Elo against Stockfish at several strengths
 - [ ] **Checks on GitHub:** run the tests and bench on every pull request
+- [ ] **Matches on GitHub Actions:** long matches slow down the computer. GitHub's
+      standard runners are free for public repositories, so a workflow started by
+      hand could split a match over many jobs and add up the results. SPRT needs the
+      combined pair counts, so `examples/match.rs` must print them, and the total is
+      checked after each round of jobs. First check the current limits on jobs and
+      running time, and whether the terms allow long self-play runs. No secrets are
+      needed: never give the workflow the Lichess token. Otherwise rent a server by
+      the hour (Hetzner, AWS spot) and delete it afterwards.
 - [ ] **Test dashboard:** a local web page (like `examples/play.rs`) that shows
       running and finished tests: for each candidate the games played, score,
       Elo with its interval, and the SPRT LLR over time against its bounds, plus
@@ -66,19 +74,42 @@ The bench command below can confirm that, so build it first.
 
 ## Playing strength
 
+- [ ] **Neural network evaluation (NNUE):** probably the largest gain available,
+      a guess of 200 Elo or more. A small network replaces `src/eval.rs` and learns
+      from positions with known scores. The cost: nobody can read why it likes a
+      move. Its steps, each its own pull request:
+      1. *Data:* tens of millions of positions with a score and the result of the
+         game, 100 million or more later. Two sources to compare: Stormefish against
+         itself with a fixed, small number of nodes per move and varied openings; or
+         the positions with Stockfish evaluations that Lichess publishes (CC0), which
+         need no computing but teach it Stockfish's judgement. Leave out positions in
+         check and those where the best move is a capture. Store them compactly.
+      2. *Training:* start small: 768 inputs (piece, colour and square) seen from both
+         sides, one hidden layer of 128 to 256, one output. Use an existing trainer,
+         such as bullet (Rust), after checking its license, and keep some games apart
+         to measure the error. A rented graphics card for a few hours is likely
+         enough for a small network; check prices first.
+      3. *Engine:* whole-number arithmetic, with the hidden layer updated for each
+         move instead of computed again. Plain Rust first, then AVX2. A test must
+         show that updating gives the same as computing from scratch. The weights, a
+         few hundred kilobytes, are compiled in like the book.
+      4. *Test:* the quick test, then the slow test. Watch the speed: a network that
+         judges better can still lose if it halves the nodes per second.
+      5. *Repeat:* let the stronger engine make new data, train again, and try larger
+         networks. Tune the margins for pruning in the search again, since they depend
+         on the scale of the evaluation.
+
+      Document where data and weights come from, and keep the training settings in
+      the repository, so a network can be made again. Cloud matches (above) would help.
 - [ ] **Low clock without increment:** with the bot's 200 ms `Move Overhead`, the
       engine gets only about 1 ms per move below roughly 6 seconds. Find a better
       balance between strength and losing on time. Test with a clock
       without increment, such as `10+0`.
-- [ ] **King shelter** (`src/eval.rs`): king safety only counts attacks on the
-      squares around the king, not how open its position is. Add, one at a time:
-      - a penalty for missing or advanced pawns in front of the king;
-      - a penalty for open and half-open files on and next to the king's file,
-        larger while the opponent has rooks and a queen.
-
-      Example: <https://lichess.org/h4AdusH0>, where 14. Qxb7 opened the b-file
-      to Stormefish's own king. At depth 22 it gave -0.10, Stockfish -3.1 after
-      the move. `r2q1rk1/pp3pbp/4b1p1/2pQn3/5B2/2NP3P/PP3PP1/2KR1B1R w - - 2 14`
+- [x] **King danger** (`src/eval.rs`): open files, pawn storms, weak squares next to
+      the king and safe checks, with weights fitted to Stockfish's evaluations.
+      Penalising missing pawns in front of the king with hand-picked weights did not
+      help (+1 to +4 Elo at half and normal strength, about -45 at double), and
+      weights fitted to game results lost (-8 and -27 Elo).
 - [ ] **Better time management** (`src/time.rs`): how long to think now depends
       only on the clock, not on the position. Things to try, one at a time:
       - Stop earlier when the best move has stayed the same for several depths,
@@ -93,18 +124,25 @@ The bench command below can confirm that, so build it first.
       Test with a clock (the default): a fixed time per move cannot show any of
       this.
 - [x] **Richer evaluation:** pawn structure, king safety and mobility
-- [ ] **Automatic weight tuning** (Texel tuning): the piece values and square
-      tables are the published PeSTO ones, and the other evaluation weights were
-      chosen by hand. Tune them together instead:
-      - Collect several hundred thousand quiet positions with the result of their
-        game, for example from the Lichess database (CC0). Take only a few per
-        game, and keep some games apart to check for overfitting.
-      - Adjust all weights to make the evaluation, turned into an expected score,
-        predict the results as well as possible.
-      - Confirm the new weights with a match.
+- [ ] **Automatic weight tuning** (`examples/`, Texel tuning): the piece values and
+      square tables are the published PeSTO ones, and most other evaluation weights
+      were chosen by hand. Tune them all together, king danger included:
+      - The usual method (<https://www.chessprogramming.org/Texel%27s_Tuning_Method>)
+        uses about 64,000 fast games of the engine against itself, takes nearly all
+        positions, scores them with quiescence search, and fits the weights to who
+        won. Its author gained about 100 Elo over several rounds. A fixed number of
+        nodes per move would make the games cheap.
+      - Compare with fitting to the Stockfish evaluations in the Lichess database
+        (CC0), which worked for king danger. Results of human games did not: the
+        weights came out too large.
+      - Keep some games apart to check for overfitting, and let a match decide
+        between the sets of weights.
 
-      Add missing terms such as king shelter first: tuning only adjusts what the
-      evaluation already looks at. Tune again after adding terms.
+      Do this only if the evaluation stays hand-written: a neural network (above)
+      would replace these weights.
+
+      Add missing terms first: tuning only adjusts what the evaluation already looks
+      at. Tune again after adding terms.
 
 - [x] **Own move generation, step 1:** our own board and legal move generator
       next to cozy-chess (`src/position.rs`, `src/movegen.rs`), proven correct
