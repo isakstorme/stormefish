@@ -172,11 +172,26 @@ than the one on `main`. It builds both and plays them against each other until
 the result is clear:
 
 ```sh
+scripts/test_change.sh --quick              # is it a big gain? a few hundred games
 scripts/test_change.sh                      # does the change gain about 10 Elo?
 scripts/test_change.sh --sprt -10 0         # a simplification: does it lose nothing?
 scripts/test_change.sh --base v2            # compare with another version
 scripts/test_change.sh --time 50            # 50 ms for every move: faster games
 ```
+
+Start with `--quick`. It asks for about 30 Elo instead of 10, at 50 ms per move.
+Simulated, for changes with these true gains:
+
+| True gain | Typical games | Passes |
+| ---: | ---: | ---: |
+| 0 Elo | 400 | 6% |
+| +10 Elo | 600 | 26% |
+| +20 Elo | 600 | 67% |
+| +30 Elo | 400 | 94% |
+| +50 Elo | 200 | 100% |
+
+So a big gain shows fast, and a fail does not rule out a small one: use the normal
+test for that. With 8 games at a time, 400 games take about 5 minutes.
 
 Games use a `5+0.05` clock unless you give `--time`. A fixed time per move is fine
 for changes to speed, search or evaluation, but says nothing about time management.

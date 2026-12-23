@@ -241,7 +241,7 @@ time. Ratings are only comparable between runs with the same settings.
 
 Builds the working tree and the engine on `--base` (default `main`), and plays
 them against each other with `match.rs` and SPRT, by default `0 10` with a
-`5+0.05` clock. It stops when the result is clear and prints a summary for the commit
+`5+0.05` clock. `--quick` asks for 30 Elo at 50 ms per move, to find big gains fast. It stops when the result is clear and prints a summary for the commit
 message. It refuses to run when `src/`, the book and the Cargo files are unchanged
 from the base. Builds and logs go in `target/test-change/`, so the
 `target/release` engine that a running bot uses is left alone.
