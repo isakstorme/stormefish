@@ -221,6 +221,18 @@ stockfish`).
 the engine solves. It is a side check: solving more does not have to mean winning
 more games.
 
+## Training data
+
+For a future neural network, Stormefish can play itself and save the positions:
+
+```sh
+cargo run --release --example selfplay -- play data/games.bin 1000000
+cargo run --release --example selfplay -- check data/games.bin
+```
+
+This uses every thread and makes about 3 million positions an hour on a laptop with
+4 cores. Give another seed to get other games; see the top of `examples/selfplay.rs`.
+
 ## Layout
 
 | Path | Purpose |

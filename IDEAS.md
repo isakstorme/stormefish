@@ -81,8 +81,8 @@ The bench command below can confirm that, so build it first.
       1. *Data:* tens of millions of positions with a score and the result of the
          game, 100 million or more later. Start with Stormefish against itself, with
          a fixed, small number of nodes per move and varied openings, so that the
-         network is entirely its own. Leave out positions in check and those where
-         the best move is a capture. Store them compactly.
+         network is entirely its own: `examples/selfplay.rs` does this.
+         It leaves out positions in check and those where the best move is a capture.
       2. *Training:* start small: 768 inputs (piece, colour and square) seen from both
          sides, one hidden layer of 128 to 256, one output. Use an existing trainer,
          such as bullet (Rust), after checking its license, and keep some games apart
@@ -130,9 +130,19 @@ The bench command below can confirm that, so build it first.
       Test with a clock (the default): a fixed time per move cannot show any of
       this.
 - [x] **Richer evaluation:** pawn structure, king safety and mobility
-- [ ] **Test the pruning rules by removing them** (`src/search.rs`), one at a time,
-      with the quick test. Trinity reports about +60 Elo each from removing razoring
-      and futility pruning in quiescence search. Do it again after a new evaluation.
+- [ ] **Tune the search parameters**, after the neural network, since the margins
+      depend on the scale of the evaluation:
+      - First test each pruning rule in `src/search.rs` by removing it, one at a time,
+        with the quick test. With the evaluation of version 3, none of the four tried
+        gained: razoring -42 Elo (-91 to +5), hopeless captures in quiescence search
+        +1 (-21 to +24), futility pruning -24 (-57 to +8), late move pruning -23
+        (-70 to +24). Not tried: exchange pruning, reverse futility pruning, the
+        reduction without a table move, and wider margins. Trinity reports about +60
+        each from removing razoring and quiescence futility pruning.
+      - Then tune the numbers automatically with SPSA: change all of them a little at
+        random, play a few games, move towards the side that wins, and repeat. It
+        takes tens of thousands of fast games, so run it in the cloud. Confirm the
+        result with a match.
 - [ ] **Automatic weight tuning** (`examples/`, Texel tuning): the piece values and
       square tables are the published PeSTO ones, and most other evaluation weights
       were chosen by hand. Tune them all together, king danger included:
