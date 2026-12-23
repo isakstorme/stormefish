@@ -38,8 +38,9 @@ The bench command below can confirm that, so build it first.
 
 - [x] **Bench command:** `stormefish bench` searches fixed positions and prints
       nodes and speed, to show whether a change affects play or speed
-- [ ] **Real time controls in `examples/match.rs`:** it only uses a fixed time per
-      move now, so time management is never tested. Count time losses separately.
+- [x] **Real time controls in `examples/match.rs`:** a clock such as `5+0.05`, now
+      the default in `scripts/test_change.sh`. Losses on time are counted
+      separately.
 - [x] **SPRT in `examples/match.rs`:** play until the result is statistically
       clear, instead of a fixed number of games
 - [x] **`scripts/test_change.sh`:** compare a branch with `main` using a match,
@@ -69,8 +70,8 @@ The bench command below can confirm that, so build it first.
 
 - [ ] **Low clock without increment:** with the bot's 200 ms `Move Overhead`, the
       engine gets only about 1 ms per move below roughly 6 seconds. Find a better
-      balance between strength and losing on time. Needs real time controls in
-      the match runner to measure.
+      balance between strength and losing on time. Test with a clock
+      without increment, such as `10+0`.
 - [ ] **Better time management** (`src/time.rs`): how long to think now depends
       only on the clock, not on the position. Things to try, one at a time:
       - Stop earlier when the best move has stayed the same for several depths,
@@ -82,8 +83,8 @@ The bench command below can confirm that, so build it first.
         increment, the soft limit (3/5 of the target) and the hard limit (3 times
         the target, at most a quarter of the clock).
 
-      Matches at a fixed time per move cannot show any of this, so build "Real
-      time controls in `examples/match.rs`" above first.
+      Test with a clock (the default): a fixed time per move cannot show any of
+      this.
 - [x] **Richer evaluation:** pawn structure, king safety and mobility
 
 - [x] **Own move generation, step 1:** our own board and legal move generator

@@ -1,11 +1,16 @@
 //! Plays two UCI engines against each other and reports the score.
 //!
-//! cargo run --release --example match -- "<engine A>" "<engine B>" <games> <ms per move> [threads] [--sprt <elo0> <elo1>]
+//! cargo run --release --example match -- "<engine A>" "<engine B>" <games> <time> [threads] [--sprt <elo0> <elo1>]
 //!
 //! An engine is a path optionally followed by `;Name=Value` options, e.g.
 //! "stockfish;UCI_LimitStrength=true;UCI_Elo=1800". Each random opening is
-//! played twice with colours swapped. `Move Overhead` is set to 0 unless given,
-//! so each engine really gets the time per move.
+//! played twice with colours swapped.
+//!
+//! <time> is either a clock, "5+0.05" for 5 seconds each plus 0.05 seconds per
+//! move, or a whole number of milliseconds for every move. An engine that runs out
+//! of time loses, and these losses are counted separately. Unless given,
+//! `Move Overhead` (time kept back for lag) is set to 10 ms with a clock, and to 0
+//! with a fixed time, so each engine really gets that time.
 //!
 //! With `--sprt <elo0> <elo1>`, the match is a sequential probability ratio
 //! test of "A is elo0 stronger than B" against "A is elo1 stronger", with 5%
@@ -17,12 +22,35 @@ use std::hash::{BuildHasher, RandomState};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use stormefish::eval::insufficient_material;
 use stormefish::movegen::Status;
 use stormefish::position::Position;
 use stormefish::types::Color;
+
+/// How long the engines may think.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Pace {
+    /// The same time for every move.
+    Fixed(Duration),
+    /// A clock for each side: the starting time and the increment per move.
+    Clock(Duration, Duration),
+}
+
+impl Pace {
+    /// "50" is milliseconds per move, "5+0.05" is a clock in seconds.
+    fn parse(text: &str) -> Option<Pace> {
+        let seconds = |text: &str| Duration::try_from_secs_f64(text.parse().ok()?).ok();
+        let pace = match text.split_once('+') {
+            Some((base, increment)) => Pace::Clock(seconds(base)?, seconds(increment)?),
+            None => Pace::Fixed(Duration::from_millis(text.parse().ok()?)),
+        };
+        let (Pace::Fixed(time) | Pace::Clock(time, _)) = pace;
+        (!time.is_zero()).then_some(pace)
+    }
+}
 
 struct Uci {
     child: Child,
@@ -31,7 +59,7 @@ struct Uci {
 }
 
 impl Uci {
-    fn start(spec: &str) -> Self {
+    fn start(spec: &str, pace: Pace) -> Self {
         let mut parts = spec.split(';');
         let mut child = Command::new(parts.next().unwrap())
             .stdin(Stdio::piped())
@@ -51,10 +79,11 @@ impl Uci {
             }
         }
         let options: Vec<(&str, &str)> = parts.filter_map(|o| o.split_once('=')).collect();
-        // `go movetime` is the whole time per move here; an engine's lag
-        // allowance would otherwise come out of it (50 ms of Stormefish's 100).
+        // The engines run on this computer, so there is little lag. With a fixed
+        // time even a little too much is harmless.
+        let overhead = if matches!(pace, Pace::Clock(..)) { 10 } else { 0 };
         if has_overhead && !options.iter().any(|(name, _)| name.eq_ignore_ascii_case("Move Overhead")) {
-            uci.send("setoption name Move Overhead value 0");
+            uci.send(&format!("setoption name Move Overhead value {overhead}"));
         }
         for (name, value) in options {
             uci.send(&format!("setoption name {name} value {value}"));
@@ -109,8 +138,22 @@ fn random_opening() -> Vec<String> {
     }
 }
 
-/// Returns the winner, or `None` for a draw.
-fn play(white: &mut Uci, black: &mut Uci, opening: &[String], ms: u64) -> Option<Color> {
+/// How a game ended.
+#[derive(Clone, Copy)]
+struct Outcome {
+    /// `None` for a draw.
+    winner: Option<Color>,
+    /// The loser ran out of time.
+    on_time: bool,
+}
+
+fn play(white: &mut Uci, black: &mut Uci, opening: &[String], pace: Pace) -> Outcome {
+    let ended = |winner| Outcome { winner, on_time: false };
+    // Time left for White and Black.
+    let mut clocks = [match pace {
+        Pace::Clock(base, _) => base,
+        Pace::Fixed(_) => Duration::MAX,
+    }; 2];
     let mut board = Position::default();
     let mut seen: HashMap<u64, u32> = HashMap::new();
     let mut moves = opening.to_vec();
@@ -125,26 +168,42 @@ fn play(white: &mut Uci, black: &mut Uci, opening: &[String], ms: u64) -> Option
     }
     loop {
         match board.status() {
-            Status::Won => return Some(!board.side_to_move()),
-            Status::Drawn => return None,
+            Status::Won => return ended(Some(!board.side_to_move())),
+            Status::Drawn => return ended(None),
             Status::Ongoing => {}
         }
         let count = seen.entry(board.hash()).or_default();
         *count += 1;
         if *count >= 3 || insufficient_material(&board) || moves.len() > 400 {
-            return None;
+            return ended(None);
         }
         let side = board.side_to_move();
         let engine = if side == Color::White { &mut *white } else { &mut *black };
         engine.send(&format!("position startpos moves {}", moves.join(" ")));
-        engine.send(&format!("go movetime {ms}"));
+        let go = match pace {
+            Pace::Fixed(time) => format!("go movetime {}", time.as_millis()),
+            Pace::Clock(_, increment) => {
+                let [white, black] = clocks.map(|time| time.as_millis());
+                let increment = increment.as_millis();
+                format!("go wtime {white} btime {black} winc {increment} binc {increment}")
+            }
+        };
+        let start = Instant::now();
+        engine.send(&go);
         let reply = engine.wait_for("bestmove");
+        if let Pace::Clock(_, increment) = pace {
+            let clock = &mut clocks[side as usize];
+            let Some(left) = clock.checked_sub(start.elapsed()) else {
+                return Outcome { winner: Some(!side), on_time: true };
+            };
+            *clock = left + increment;
+        }
         let text = reply.split_whitespace().nth(1).unwrap_or("");
         match board.parse_move(text) {
             Some(mv) => board.play(mv),
             None => {
                 eprintln!("ILLEGAL MOVE {text:?} by {side:?} in {board}");
-                return Some(!side);
+                return ended(Some(!side));
             }
         }
         moves.push(text.to_owned());
@@ -180,7 +239,7 @@ const SPRT_BOUNDS: (f64, f64) = (-2.944, 2.944); // ln(0.05 / 0.95), ln(0.95 / 0
 
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
-    let usage = "usage: match <engine A> <engine B> <games> <ms per move> [threads] [--sprt <elo0> <elo1>]";
+    let usage = "usage: match <engine A> <engine B> <games> <time> [threads] [--sprt <elo0> <elo1>]; <time> is ms per move, or seconds like 5+0.05";
     let sprt = args.iter().position(|a| a == "--sprt").map(|i| {
         let hyp: Vec<f64> = args.drain(i..(i + 3).min(args.len())).skip(1).map(|v| v.parse().expect(usage)).collect();
         assert!(hyp.len() == 2 && hyp[0] < hyp[1], "{usage}; elo0 must be below elo1");
@@ -188,10 +247,12 @@ fn main() {
     });
     assert!(args.len() >= 4, "{usage}");
     let pairs = args[2].parse::<usize>().unwrap().div_ceil(2);
-    let ms: u64 = args[3].parse().unwrap();
+    let pace = Pace::parse(&args[3]).expect(usage);
     let threads: usize = args.get(4).map_or(1, |t| t.parse().unwrap());
     let next = AtomicUsize::new(0);
     let done = AtomicBool::new(false);
+    // Games lost on time, by A and by B.
+    let time_losses = [AtomicU32::new(0), AtomicU32::new(0)];
     // LLR and game count when a bound was first crossed. Pairs already being
     // played still finish and count in the score, but not in the decision.
     let decision: Mutex<Option<(f64, u32)>> = Mutex::new(None);
@@ -199,16 +260,20 @@ fn main() {
     std::thread::scope(|scope| {
         for _ in 0..threads {
             scope.spawn(|| {
-                let (mut a, mut b) = (Uci::start(&args[0]), Uci::start(&args[1]));
+                let (mut a, mut b) = (Uci::start(&args[0], pace), Uci::start(&args[1], pace));
                 while !done.load(Ordering::Relaxed) && next.fetch_add(1, Ordering::Relaxed) < pairs {
                     let opening = random_opening();
-                    let first = play(&mut a, &mut b, &opening, ms);
-                    let second = play(&mut b, &mut a, &opening, ms);
+                    let first = play(&mut a, &mut b, &opening, pace);
+                    let second = play(&mut b, &mut a, &opening, pace);
                     let mut guard = tally.lock().unwrap();
                     let (t, p) = &mut *guard;
                     let mut half_points = 0;
-                    for (result, a_is) in [(first, Color::White), (second, Color::Black)] {
-                        let i = result.map_or(1, |w| if w == a_is { 0 } else { 2 });
+                    for (outcome, a_is) in [(first, Color::White), (second, Color::Black)] {
+                        let i = outcome.winner.map_or(1, |w| if w == a_is { 0 } else { 2 });
+                        if outcome.on_time {
+                            let loser = if i == 2 { 0 } else { 1 };
+                            time_losses[loser].fetch_add(1, Ordering::Relaxed);
+                        }
                         t[i] += 1;
                         half_points += 2 - i;
                     }
@@ -246,6 +311,10 @@ fn main() {
             elo(score + margin)
         );
     }
+    if matches!(pace, Pace::Clock(..)) {
+        let [a, b] = time_losses.map(AtomicU32::into_inner);
+        println!("Lost on time: A {a}, B {b}");
+    }
     if let Some((elo0, elo1)) = sprt {
         let (lower, upper) = SPRT_BOUNDS;
         let bounds = format!("bounds {lower:.2}, {upper:.2}");
@@ -262,6 +331,22 @@ fn main() {
                 let value = llr(&pair_counts, elo0, elo1);
                 println!("SPRT [{elo0}, {elo1}]: no decision yet, play more games (LLR {value:.2}, {bounds})");
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_time_controls() {
+        let ms = Duration::from_millis;
+        assert_eq!(Pace::parse("50"), Some(Pace::Fixed(ms(50))));
+        assert_eq!(Pace::parse("5+0.05"), Some(Pace::Clock(ms(5_000), ms(50))));
+        assert_eq!(Pace::parse("60+0"), Some(Pace::Clock(ms(60_000), ms(0))));
+        for text in ["", "0", "0+1", "5+", "+1", "-5+1", "5+-1", "1.5", "x"] {
+            assert_eq!(Pace::parse(text), None, "{text}");
         }
     }
 }

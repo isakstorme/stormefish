@@ -125,10 +125,13 @@ about this at startup.
 ```sh
 cargo run --release --example match -- \
   "target/release/stormefish;OwnBook=false" \
-  "stockfish;UCI_LimitStrength=true;UCI_Elo=2200" 100 100 6
+  "stockfish;UCI_LimitStrength=true;UCI_Elo=2200" 100 5+0.05 6
 ```
 
-The numbers are games, milliseconds per move and parallel games.
+The numbers are games, time and parallel games. `5+0.05` is a clock: 5 seconds each,
+plus 0.05 seconds per move. An engine that runs out of time loses, and the result
+says how many games were lost that way. A whole number such as `100` gives every
+move that many milliseconds instead.
 
 ### Bench
 
@@ -172,7 +175,11 @@ the result is clear:
 scripts/test_change.sh                      # does the change gain about 10 Elo?
 scripts/test_change.sh --sprt -10 0         # a simplification: does it lose nothing?
 scripts/test_change.sh --base v2            # compare with another version
+scripts/test_change.sh --time 50            # 50 ms for every move: faster games
 ```
+
+Games use a `5+0.05` clock unless you give `--time`. A fixed time per move is fine
+for changes to speed, search or evaluation, but says nothing about time management.
 
 It uses the match tool's `--sprt <elo0> <elo1>` option, a sequential probability
 ratio test with a 5% risk of either a wrong yes or a wrong no. "H1 accepted" means
