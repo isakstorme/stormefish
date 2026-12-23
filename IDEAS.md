@@ -57,14 +57,12 @@ The bench command below can confirm that, so build it first.
       the queue of tests waiting. The match tool would write its progress to a
       file the page reads. Afterwards, the history of all tests and their
       verdicts in one place.
-- [ ] **Opening suite for `examples/match.rs`:** a fixed file of a few thousand
-      realistic openings, read with `--openings <file>`, instead of eight random
-      moves (which give unrealistic positions, are filtered by our own
-      evaluation and differ every run). Build it from the Lichess game database,
-      which is CC0: positions after 8 to 12 moves of strong players' games,
-      without duplicates, kept when Stockfish finds them balanced. A second,
-      slightly unbalanced set (one side about +0.8 to +1.2) gives fewer draws, so
-      SPRT decides in fewer games. Keep random openings as the default.
+- [x] **Opening suite for `examples/match.rs`:** `openings/lichess.txt`, 4,000
+      balanced openings from games of strong Lichess players, used by
+      `scripts/test_change.sh`. Random openings are still the default of the match
+      tool itself.
+- [ ] **Slightly unbalanced openings:** a second set where one side is about +0.8 to
+      +1.2 ahead gives fewer draws, so SPRT decides in fewer games.
 
 ## Playing strength
 

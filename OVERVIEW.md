@@ -199,9 +199,9 @@ Results and engine evaluations are not considered.
 
 ### `examples/match.rs`: strength test
 
-Plays two UCI engines against each other. Each opening is eight random plies, with
-lopsided positions rejected, and is played twice with colours swapped for
-fairness. The time is a clock with an increment or a fixed time per move; an engine
+Plays two UCI engines against each other. Openings come from a file (`--openings`),
+in random order, or are eight random plies, with lopsided positions rejected. Each is
+played twice with colours swapped for fairness. The time is a clock with an increment or a fixed time per move; an engine
 whose clock runs out loses, and those games are counted. Games run in parallel threads. It reports the score, the Elo difference
 and a 95% confidence interval.
 
@@ -211,6 +211,13 @@ error, and stops when one is accepted. The log-likelihood ratio uses the
 normalized GSPRT approximation that fishtest uses, with each pair of games on
 one opening as a sample (pentanomial). It prints progress every 100 games on
 stderr, and the verdict with the number of games it took.
+
+### `examples/openings.rs`: openings for matches
+
+Made `openings/lichess.txt` from the start of a month of the Lichess database: the
+first 8 to 12 moves of each side in games between players rated 2200 or more,
+without bullet and without duplicates, kept when Stockfish scores them within half a
+pawn of equal.
 
 ### `examples/play.rs` and `examples/play.html`: play in the browser
 
@@ -240,7 +247,7 @@ time. Ratings are only comparable between runs with the same settings.
 ### `scripts/test_change.sh`: is a change better?
 
 Builds the working tree and the engine on `--base` (default `main`), and plays
-them against each other with `match.rs` and SPRT, by default `0 10` with a
+them against each other from `openings/lichess.txt` with `match.rs` and SPRT, by default `0 10` with a
 `5+0.05` clock. `--quick` asks for 30 Elo at 50 ms per move, to find big gains fast. It stops when the result is clear and prints a summary for the commit
 message. It refuses to run when `src/`, the book and the Cargo files are unchanged
 from the base. Builds and logs go in `target/test-change/`, so the
@@ -267,6 +274,7 @@ the configuration into `lichess-bot/` and starts the bot.
 | File | Contents |
 | --- | --- |
 | `book/stormeman.book` | The generated opening book, one position per line with moves and game counts. Do not edit it by hand. |
+| `openings/lichess.txt` | 4,000 realistic openings for test matches, as UCI moves. Made by `examples/openings.rs`. |
 | `lichess/config.yml` | Bot settings: engine options, accepted challenges, time controls and greetings. |
 | `Cargo.toml` | Package details, the single dependency (cozy-chess, only for tests) and release optimisations (link-time optimisation, one codegen unit). |
 | `Cargo.lock` | Exact dependency versions. |
