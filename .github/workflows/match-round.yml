@@ -1,0 +1,80 @@
+# One round of a match: many jobs play games, then their results are added up.
+# Called by match.yml.
+name: Match round
+on:
+  workflow_call:
+    inputs:
+      round: { type: string, required: true }
+      games: { type: string, required: true } # per job
+      jobs: { type: string, required: true } # a JSON list, one number for each job
+      time: { type: string, required: true }
+      max: { type: string, required: true }
+      elo0: { type: string, required: true }
+      elo1: { type: string, required: true }
+    outputs:
+      next:
+        description: Games per job in the next round, 0 when finished
+        value: ${{ jobs.total.outputs.next }}
+
+permissions:
+  contents: read
+
+jobs:
+  play:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      matrix:
+        job: ${{ fromJSON(inputs.jobs) }}
+    env:
+      GAMES: ${{ inputs.games }}
+      TIME: ${{ inputs.time }}
+      RESULT: result-${{ inputs.round }}-${{ matrix.job }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: engines }
+      - name: Play
+        run: |
+          chmod +x match new base
+          # Half the threads, so that games do not share a processor core.
+          threads=$(( $(nproc) / 2 > 0 ? $(nproc) / 2 : 1 ))
+          lscpu | grep 'Model name'
+          ./match './new;OwnBook=false' './base;OwnBook=false' "$GAMES" "$TIME" "$threads" \
+              --openings lichess.txt --save "$RESULT.txt"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.RESULT }}
+          path: ${{ env.RESULT }}.txt
+          retention-days: 30
+
+  total:
+    needs: play
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      next: ${{ steps.total.outputs.next }}
+    env:
+      ROUND: ${{ inputs.round }}
+      JOBS: ${{ inputs.jobs }}
+      MAX: ${{ inputs.max }}
+      ELO0: ${{ inputs.elo0 }}
+      ELO1: ${{ inputs.elo1 }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: engines }
+      - uses: actions/download-artifact@v8
+        with: { pattern: result-*, path: results, merge-multiple: true }
+      - name: Add up
+        id: total
+        run: |
+          chmod +x match
+          bash cloud_round.sh ./match "$MAX" "$(jq length <<<"$JOBS")" "$ELO0" "$ELO1" results/*.txt > total.txt
+          tail -n 1 total.txt >> "$GITHUB_OUTPUT"
+          { cat header.txt; sed '$d' total.txt; } | tee summary.txt
+          { echo "### After round $ROUND"; echo '```'; cat summary.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: summary
+          path: summary.txt
+          overwrite: true
+          retention-days: 90

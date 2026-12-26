@@ -61,7 +61,7 @@ The bench command below can confirm that, so build it first.
       release. It needs ready-made programs, also for Windows, and an engine that
       never crashes or loses on time.
 - [ ] **Checks on GitHub:** run the tests and bench on every pull request
-- [ ] **Matches on GitHub Actions:** long matches slow down the computer. GitHub's
+- [x] **Matches on GitHub Actions** (`scripts/cloud_test.sh`): long matches slow down the computer. GitHub's
       standard runners are free for public repositories, so a workflow started by
       hand could split a match over many jobs and add up the results. SPRT needs the
       combined pair counts, so `examples/match.rs` must print them, and the total is
