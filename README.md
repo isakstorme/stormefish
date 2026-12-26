@@ -233,6 +233,8 @@ cargo run --release --example selfplay -- check data/games.bin
 This uses every thread and makes about 3 million positions an hour on a laptop with
 4 cores. Give another seed to get other games; see the top of `examples/selfplay.rs`.
 
+[`training/`](training/README.md) explains how to train a network on them.
+
 ## Layout
 
 | Path | Purpose |
@@ -254,3 +256,8 @@ This uses every thread and makes about 3 million positions an hour on a laptop w
 | `src/main.rs` | Starts the engine, the bench or perft |
 | `openings/lichess.txt` | Starting positions for test matches |
 | `src/bin/bookgen.rs` | Builds the book from a PGN |
+
+## Credits
+
+- [bullet](https://github.com/jw1912/bullet) by Jamie Whiting and contributors: the
+  program that trains the neural networks. The engine itself does not depend on it.
