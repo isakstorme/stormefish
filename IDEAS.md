@@ -72,6 +72,27 @@ The bench command below can confirm that, so build it first.
 - [ ] **Slightly unbalanced openings:** a second set where one side is about +0.8 to
       +1.2 ahead gives fewer draws, so SPRT decides in fewer games.
 
+## Working with several agents
+
+Claude Code can run agents with separate roles, each described in a file in
+`.claude/agents/`. Trinity (see the neural network below) is developed this way.
+The aim is independent judgement: an agent that wrote a change tends to overlook
+its mistakes. Only matches decide whether a change is stronger.
+
+- [ ] **Reviewer:** checks a change for bugs, and whether the bench and match
+      results support what is claimed, before the pull request. It never edits. Add
+      this one first.
+- [ ] **Forecasts:** before each test, write down the expected Elo gain, and
+      afterwards the result next to it. Shows how good the guesses are, and keeps
+      failed ideas on record.
+- [ ] **Scout:** suggests a few new ideas for this file, with sources, and never
+      copies code from other engines. Only when asked: testing ideas takes longer
+      than finding them.
+- [ ] **Several coders at once:** independent changes, each in its own git worktree
+      and branch. Run one match at a time, since matches compete for the processor.
+
+Every agent uses extra Claude usage, so add a role only when it proves useful.
+
 ## Playing strength
 
 - [ ] **Neural network evaluation (NNUE):** probably the largest gain available,
