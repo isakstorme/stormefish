@@ -120,8 +120,10 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
          to measure the error. A rented graphics card for a few hours is likely
          enough for a small network; check prices first.
       3. *Engine:* whole-number arithmetic, with the hidden layer updated for each
-         move instead of computed again. Plain Rust first, then AVX2. A test must
-         show that updating gives the same as computing from scratch. The weights, a
+         move instead of computed again. Plain Rust first, then AVX2, which handles 16
+         of the numbers at a time: check for it when the engine starts, and keep the
+         plain version for other processors. Tests must show that both give the same
+         score, and that updating gives the same as computing from scratch. The weights, a
          few hundred kilobytes, are compiled in like the book.
       4. *Test:* the quick test, then the slow test. Watch the speed: a network that
          judges better can still lose if it halves the nodes per second.
@@ -138,6 +140,12 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
 
       Document where data and weights come from, and keep the training settings in
       the repository, so a network can be made again. Cloud matches (above) would help.
+- [ ] **Build the bot for its own processor:** `scripts/run_bot.sh` makes a general
+      build, while `scripts/install_engine.sh` uses `-C target-cpu=native`, which
+      allows newer instructions such as counting pieces directly. A first try with the
+      bench gave -5% to +10% speed, but a game was running (2026-12-26). Measure again
+      with nothing else running, and also after the neural network, where the compiler
+      can use AVX2. The bench must give the same nodes.
 - [ ] **Low clock without increment:** with the bot's 200 ms `Move Overhead`, the
       engine gets only about 1 ms per move below roughly 6 seconds. Find a better
       balance between strength and losing on time. Test with a clock
