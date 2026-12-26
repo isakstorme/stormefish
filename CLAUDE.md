@@ -11,6 +11,7 @@ README.md for the layout, setup and everyday commands.
 - Check the move generator: `cargo run --release --bin stormefish -- perft 5` (4865609)
 - Compare strength: `cargo run --release --example match -- "<engine A>" "<engine B>" <games> <time> [threads] [--sprt <elo0> <elo1>]` (`<time>`: a clock like `5+0.05` in seconds, or ms per move)
 - Test an engine change against `main` with SPRT: `scripts/test_change.sh` (`--quick` first, to look for a big gain)
+- The same on GitHub's computers, for a pushed branch: `scripts/cloud_test.sh` (`--quick` first); only to test Stormefish, see the README
 - Rating against Stockfish, before a release: `scripts/gauntlet.sh --record`
 - Rebuild the opening book: `scripts/update_book.sh <games.pgn>`
 

@@ -1,6 +1,7 @@
 //! Plays two UCI engines against each other and reports the score.
 //!
-//! cargo run --release --example match -- "<engine A>" "<engine B>" <games> <time> [threads] [--openings <file>] [--sprt <elo0> <elo1>]
+//! cargo run --release --example match -- "<engine A>" "<engine B>" <games> <time> [threads] [--openings <file>] [--sprt <elo0> <elo1>] [--save <file>]
+//! cargo run --release --example match -- total <file>... [--sprt <elo0> <elo1>]
 //!
 //! An engine is a path optionally followed by `;Name=Value` options, e.g.
 //! "stockfish;UCI_LimitStrength=true;UCI_Elo=1800". Each opening is played
@@ -17,13 +18,16 @@
 //! test of "A is elo0 stronger than B" against "A is elo1 stronger", with 5%
 //! risk of either error. It stops as soon as one is accepted, or after <games>
 //! games without a decision. `--sprt 0 5` asks whether A gains about 5 Elo.
+//!
+//! `--save` writes the result to a file, and `total` adds up such files, so that one
+//! match can be split over several computers (see `scripts/cloud_test.sh`).
 
 use std::collections::HashMap;
 use std::hash::{BuildHasher, RandomState};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use stormefish::eval::insufficient_material;
@@ -263,76 +267,67 @@ fn llr(pairs: &[u32; 5], elo0: f64, elo1: f64) -> f64 {
 /// LLR bounds for 5% false positives and 5% false negatives.
 const SPRT_BOUNDS: (f64, f64) = (-2.944, 2.944); // ln(0.05 / 0.95), ln(0.95 / 0.05)
 
-fn main() {
-    let mut args: Vec<String> = std::env::args().skip(1).collect();
-    let usage = "usage: match <engine A> <engine B> <games> <time> [threads] [--openings <file>] [--sprt <elo0> <elo1>]; <time> is ms per move, or seconds like 5+0.05";
-    let sprt = args.iter().position(|a| a == "--sprt").map(|i| {
-        let hyp: Vec<f64> = args.drain(i..(i + 3).min(args.len())).skip(1).map(|v| v.parse().expect(usage)).collect();
-        assert!(hyp.len() == 2 && hyp[0] < hyp[1], "{usage}; elo0 must be below elo1");
-        (hyp[0], hyp[1])
-    });
-    let openings = args.iter().position(|a| a == "--openings").map(|i| {
-        let file = args.drain(i..(i + 2).min(args.len())).nth(1).expect(usage);
-        let text = std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("cannot read {file}: {e}"));
-        read_openings(&text).unwrap_or_else(|e| panic!("{file}: {e}"))
-    });
-    assert!(args.len() >= 4, "{usage}");
-    let pairs = args[2].parse::<usize>().unwrap().div_ceil(2);
-    let pace = Pace::parse(&args[3]).expect(usage);
-    let threads: usize = args.get(4).map_or(1, |t| t.parse().unwrap());
-    let next = AtomicUsize::new(0);
-    let done = AtomicBool::new(false);
-    // Games lost on time, by A and by B.
-    let time_losses = [AtomicU32::new(0), AtomicU32::new(0)];
-    // LLR and game count when a bound was first crossed. Pairs already being
-    // played still finish and count in the score, but not in the decision.
-    let decision: Mutex<Option<(f64, u32)>> = Mutex::new(None);
-    let tally = Mutex::new(([0u32; 3], [0u32; 5])); // (A wins, draws, A losses), pairs by A's half-points
-    std::thread::scope(|scope| {
-        for _ in 0..threads {
-            scope.spawn(|| {
-                let (mut a, mut b) = (Uci::start(&args[0], pace), Uci::start(&args[1], pace));
-                while !done.load(Ordering::Relaxed) {
-                    let pair = next.fetch_add(1, Ordering::Relaxed);
-                    if pair >= pairs {
-                        break;
-                    }
-                    let opening = match &openings {
-                        Some(list) => list[pair % list.len()].clone(),
-                        None => random_opening(),
-                    };
-                    let first = play(&mut a, &mut b, &opening, pace);
-                    let second = play(&mut b, &mut a, &opening, pace);
-                    let mut guard = tally.lock().unwrap();
-                    let (t, p) = &mut *guard;
-                    let mut half_points = 0;
-                    for (outcome, a_is) in [(first, Color::White), (second, Color::Black)] {
-                        let i = outcome.winner.map_or(1, |w| if w == a_is { 0 } else { 2 });
-                        if outcome.on_time {
-                            let loser = if i == 2 { 0 } else { 1 };
-                            time_losses[loser].fetch_add(1, Ordering::Relaxed);
-                        }
-                        t[i] += 1;
-                        half_points += 2 - i;
-                    }
-                    p[half_points] += 1;
-                    if let Some((elo0, elo1)) = sprt {
-                        let value = llr(p, elo0, elo1);
-                        let games: u32 = t.iter().sum();
-                        if games % 100 == 0 {
-                            eprintln!("{games} games: +{} ={} -{}, LLR {value:.2}", t[0], t[1], t[2]);
-                        }
-                        if value <= SPRT_BOUNDS.0 || value >= SPRT_BOUNDS.1 {
-                            decision.lock().unwrap().get_or_insert((value, games));
-                            done.store(true, Ordering::Relaxed);
-                        }
-                    }
-                }
-            });
+/// The result of a match, or of a part of it.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Tally {
+    /// A's wins, draws and losses.
+    games: [u32; 3],
+    /// Pairs of games, by A's half-points.
+    pairs: [u32; 5],
+    /// Games lost on time, by A and by B.
+    time_losses: [u32; 2],
+}
+
+impl Tally {
+    /// Adds a pair: A is White in the first game and Black in the second.
+    fn add_pair(&mut self, first: Outcome, second: Outcome) {
+        let mut half_points = 0;
+        for (outcome, a_is) in [(first, Color::White), (second, Color::Black)] {
+            let i = outcome.winner.map_or(1, |w| if w == a_is { 0 } else { 2 });
+            if outcome.on_time {
+                self.time_losses[if i == 2 { 0 } else { 1 }] += 1;
+            }
+            self.games[i] += 1;
+            half_points += 2 - i;
         }
-    });
-    let ([w, d, l], pair_counts) = tally.into_inner().unwrap();
-    let n = (w + d + l) as f64;
+        self.pairs[half_points] += 1;
+    }
+
+    fn add(&mut self, other: &Tally) {
+        let sum = |a: &mut [u32], b: &[u32]| a.iter_mut().zip(b).for_each(|(a, b)| *a += b);
+        sum(&mut self.games, &other.games);
+        sum(&mut self.pairs, &other.pairs);
+        sum(&mut self.time_losses, &other.time_losses);
+    }
+
+    fn total(&self) -> u32 {
+        self.games.iter().sum()
+    }
+
+    /// All numbers on one line, for `--save`.
+    fn to_line(&self) -> String {
+        let numbers = self.games.iter().chain(&self.pairs).chain(&self.time_losses);
+        numbers.map(u32::to_string).collect::<Vec<_>>().join(" ")
+    }
+
+    fn from_line(line: &str) -> Option<Tally> {
+        let numbers: Vec<u32> = line.split_whitespace().map(|n| n.parse().ok()).collect::<Option<_>>()?;
+        let &[w, d, l, p0, p1, p2, p3, p4, a, b] = numbers.as_slice() else { return None };
+        let tally = Tally { games: [w, d, l], pairs: [p0, p1, p2, p3, p4], time_losses: [a, b] };
+        (tally.total() == 2 * tally.pairs.iter().sum::<u32>()).then_some(tally)
+    }
+
+    /// The LLR and the number of games, if the LLR has reached a bound.
+    fn decision(&self, (elo0, elo1): (f64, f64)) -> Option<(f64, u32)> {
+        let value = llr(&self.pairs, elo0, elo1);
+        (value <= SPRT_BOUNDS.0 || value >= SPRT_BOUNDS.1).then_some((value, self.total()))
+    }
+}
+
+/// Prints the result. `decision` is the LLR and game count when the SPRT ended.
+fn report(tally: &Tally, clock: bool, sprt: Option<(f64, f64)>, decision: Option<(f64, u32)>) {
+    let [w, d, l] = tally.games;
+    let n = tally.total() as f64;
     let score = (w as f64 + d as f64 / 2.0) / n;
     println!("A: +{w} ={d} -{l}  ({:.1}%)", score * 100.0);
     if score > 0.0 && score < 1.0 {
@@ -349,14 +344,14 @@ fn main() {
             elo(score + margin)
         );
     }
-    if matches!(pace, Pace::Clock(..)) {
-        let [a, b] = time_losses.map(AtomicU32::into_inner);
+    if clock {
+        let [a, b] = tally.time_losses;
         println!("Lost on time: A {a}, B {b}");
     }
     if let Some((elo0, elo1)) = sprt {
         let (lower, upper) = SPRT_BOUNDS;
         let bounds = format!("bounds {lower:.2}, {upper:.2}");
-        match decision.into_inner().unwrap() {
+        match decision {
             Some((value, games)) => {
                 let verdict = if value >= upper {
                     format!("H1 accepted: A is stronger by about {elo1} Elo or more")
@@ -366,11 +361,90 @@ fn main() {
                 println!("SPRT [{elo0}, {elo1}]: {verdict} (LLR {value:.2} after {games} games, {bounds})");
             }
             None => {
-                let value = llr(&pair_counts, elo0, elo1);
+                let value = llr(&tally.pairs, elo0, elo1);
                 println!("SPRT [{elo0}, {elo1}]: no decision yet, play more games (LLR {value:.2}, {bounds})");
             }
         }
     }
+}
+
+/// Adds up files written with `--save`.
+fn total(files: &[String], sprt: Option<(f64, f64)>) {
+    assert!(!files.is_empty(), "total needs files written with --save");
+    let mut tally = Tally::default();
+    for file in files {
+        let text = std::fs::read_to_string(file).unwrap_or_else(|e| panic!("cannot read {file}: {e}"));
+        tally.add(&Tally::from_line(&text).unwrap_or_else(|| panic!("{file} is not a match result")));
+    }
+    report(&tally, true, sprt, sprt.and_then(|bounds| tally.decision(bounds)));
+}
+
+fn main() {
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let usage = "usage: match <engine A> <engine B> <games> <time> [threads] [--openings <file>] [--sprt <elo0> <elo1>] [--save <file>]; <time> is ms per move, or seconds like 5+0.05
+       match total <file>... [--sprt <elo0> <elo1>]";
+    let sprt = args.iter().position(|a| a == "--sprt").map(|i| {
+        let hyp: Vec<f64> = args.drain(i..(i + 3).min(args.len())).skip(1).map(|v| v.parse().expect(usage)).collect();
+        assert!(hyp.len() == 2 && hyp[0] < hyp[1], "{usage}; elo0 must be below elo1");
+        (hyp[0], hyp[1])
+    });
+    if args.first().is_some_and(|a| a == "total") {
+        return total(&args[1..], sprt);
+    }
+    let openings = args.iter().position(|a| a == "--openings").map(|i| {
+        let file = args.drain(i..(i + 2).min(args.len())).nth(1).expect(usage);
+        let text = std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("cannot read {file}: {e}"));
+        read_openings(&text).unwrap_or_else(|e| panic!("{file}: {e}"))
+    });
+    let save = args.iter().position(|a| a == "--save").map(|i| {
+        args.drain(i..(i + 2).min(args.len())).nth(1).expect(usage)
+    });
+    assert!(args.len() >= 4, "{usage}");
+    let pairs = args[2].parse::<usize>().unwrap().div_ceil(2);
+    let pace = Pace::parse(&args[3]).expect(usage);
+    let threads: usize = args.get(4).map_or(1, |t| t.parse().unwrap());
+    let next = AtomicUsize::new(0);
+    let done = AtomicBool::new(false);
+    // LLR and game count when a bound was first crossed. Pairs already being
+    // played still finish and count in the score, but not in the decision.
+    let decision: Mutex<Option<(f64, u32)>> = Mutex::new(None);
+    let tally = Mutex::new(Tally::default());
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                let (mut a, mut b) = (Uci::start(&args[0], pace), Uci::start(&args[1], pace));
+                while !done.load(Ordering::Relaxed) {
+                    let pair = next.fetch_add(1, Ordering::Relaxed);
+                    if pair >= pairs {
+                        break;
+                    }
+                    let opening = match &openings {
+                        Some(list) => list[pair % list.len()].clone(),
+                        None => random_opening(),
+                    };
+                    let first = play(&mut a, &mut b, &opening, pace);
+                    let second = play(&mut b, &mut a, &opening, pace);
+                    let mut tally = tally.lock().unwrap();
+                    tally.add_pair(first, second);
+                    if let Some((elo0, elo1)) = sprt {
+                        if tally.total() % 100 == 0 {
+                            let ([w, d, l], value) = (tally.games, llr(&tally.pairs, elo0, elo1));
+                            eprintln!("{} games: +{w} ={d} -{l}, LLR {value:.2}", tally.total());
+                        }
+                        if let Some(reached) = tally.decision((elo0, elo1)) {
+                            decision.lock().unwrap().get_or_insert(reached);
+                            done.store(true, Ordering::Relaxed);
+                        }
+                    }
+                }
+            });
+        }
+    });
+    let tally = tally.into_inner().unwrap();
+    if let Some(file) = save {
+        std::fs::write(&file, tally.to_line() + "\n").unwrap_or_else(|e| panic!("cannot write {file}: {e}"));
+    }
+    report(&tally, matches!(pace, Pace::Clock(..)), sprt, decision.into_inner().unwrap());
 }
 
 #[cfg(test)]
@@ -384,6 +458,23 @@ mod tests {
         assert_eq!(openings.len(), 4000);
         assert!(read_openings("e2e4 e2e4").is_err());
         assert!(read_openings("# nothing").is_err());
+    }
+
+    #[test]
+    fn results_can_be_split_and_added() {
+        let game = |winner, on_time| Outcome { winner, on_time };
+        let mut tally = Tally::default();
+        // A wins as White on time and draws as Black; then loses both, one on time.
+        tally.add_pair(game(Some(Color::White), true), game(None, false));
+        tally.add_pair(game(Some(Color::Black), true), game(Some(Color::White), false));
+        assert_eq!(tally, Tally { games: [1, 1, 2], pairs: [1, 0, 0, 1, 0], time_losses: [1, 1] });
+        assert_eq!(Tally::from_line(&tally.to_line()), Some(tally.clone()));
+        let mut sum = tally.clone();
+        sum.add(&tally);
+        assert_eq!(sum, Tally { games: [2, 2, 4], pairs: [2, 0, 0, 2, 0], time_losses: [2, 2] });
+        for line in ["", "1 1 2 1 0 0 1 0 1", "1 1 3 1 0 0 1 0 1 1", "1 1 2 1 0 0 1 0 1 x"] {
+            assert_eq!(Tally::from_line(line), None, "{line}");
+        }
     }
 
     #[test]

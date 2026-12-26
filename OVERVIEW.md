@@ -294,6 +294,15 @@ message. It refuses to run when `src/`, the book and the Cargo files are unchang
 from the base. Builds and logs go in `target/test-change/`, so the
 `target/release` engine that a running bot uses is left alone.
 
+### `scripts/cloud_test.sh`: the same on GitHub
+
+Starts `.github/workflows/match.yml`, which builds both engines once and plays rounds
+of 20 jobs (`match-round.yml`). Each job saves its result with `match.rs --save`;
+`scripts/cloud_round.sh` adds up all results with `match.rs total`, and decides whether
+to play another round. SPRT is only checked between rounds, so a match can play some
+more games than needed. A pull request that changes the workflow plays 40 fast games of
+the engine against itself, to check that it still works.
+
 ### `scripts/update_book.sh`
 
 Rebuilds the book from a PGN file, or downloads the games from Lichess first. It

@@ -208,6 +208,27 @@ the change gains about 10 Elo or more, "H0 accepted" that it does not. Smaller
 differences need many more games: `--sprt 0 10` takes a few thousand when the
 change is close to either, `--sprt 0 5` over ten thousand.
 
+### Testing on GitHub
+
+`scripts/cloud_test.sh` runs the same test on GitHub's computers, which are free for a
+public repository, so this computer is not needed while it runs:
+
+```sh
+git push                                    # it tests what is on GitHub
+scripts/cloud_test.sh --quick               # the options are those of test_change.sh
+scripts/cloud_test.sh --result <run>        # wait for the result and print it
+```
+
+It needs the [GitHub CLI](https://cli.github.com/) (`gh`). A match is split over 20 jobs
+and played in rounds of 1,000 to 4,000 games. After each round the results are added up,
+and it stops when the result is clear or after 20,000 games. The Actions tab on GitHub
+shows the result after each round. If an engine crashes, the whole test fails.
+
+One test runs at a time. GitHub's
+[terms](https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features)
+allow its computers for testing the project itself, without an unreasonable load. So
+start with `--quick`, and do not use them for anything else, such as making training data.
+
 ### Rating against Stockfish
 
 `scripts/gauntlet.sh` plays Stockfish at 2000, 2400 and 2800 and estimates

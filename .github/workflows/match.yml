@@ -1,0 +1,174 @@
+# Plays two versions of Stormefish against each other on GitHub's computers, until
+# SPRT gives a clear result. Start it with scripts/cloud_test.sh.
+#
+# The match is played in rounds of up to 20 jobs, and stops after the round in which
+# the result is clear. One match runs at a time; GitHub keeps one more waiting, and
+# starting a third cancels the one that waits.
+#
+# A pull request that changes the workflow plays a few games of the engine against
+# itself, to check that everything still works.
+name: Match
+run-name: ${{ inputs.id && format('{0} against {1} ({2})', inputs.new, inputs.base, inputs.id) || 'Check of the match workflow' }}
+on:
+  workflow_dispatch:
+    inputs:
+      new: { description: Branch or commit to test, required: true }
+      base: { description: What to compare it with, required: true, default: main }
+      elo0: { description: SPRT lower Elo, required: true, default: '0' }
+      elo1: { description: SPRT upper Elo, required: true, default: '10' }
+      games: { description: 'Most games, up to 20000', required: true, default: '20000' }
+      time: { description: Clock in seconds or ms per move, required: true, default: 5+0.05 }
+      id: { description: Any text to recognise the run by, required: true, default: by hand }
+  pull_request:
+    paths: ['.github/workflows/match*.yml', scripts/cloud_round.sh, examples/match.rs]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: match-${{ github.event_name == 'pull_request' && github.ref || 'cloud' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      # The second values are for a pull request.
+      NEW: ${{ inputs.new || github.sha }}
+      BASE: ${{ inputs.base || github.sha }}
+      MAX: ${{ inputs.games || '40' }}
+      TIME: ${{ inputs.time || '1+0.01' }}
+      ELO0: ${{ inputs.elo0 || '0' }}
+      ELO1: ${{ inputs.elo1 || '10' }}
+      JOBS: ${{ inputs.id && '20' || '4' }}
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+      next: ${{ steps.plan.outputs.next }}
+      max: ${{ env.MAX }}
+      time: ${{ env.TIME }}
+      elo0: ${{ env.ELO0 }}
+      elo1: ${{ env.ELO1 }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0, persist-credentials: false }
+      - name: Build both engines and the match tool
+        run: |
+          shopt -s inherit_errexit # a failed build in $(...) must stop the job
+          mkdir out
+          [[ $MAX =~ ^[0-9]+$ ]] && (( MAX > 0 && MAX <= 20000 )) || { echo "games must be 1 to 20000"; exit 1; }
+          build() { # <name> <branch or commit>
+              local commit
+              commit=$(git rev-parse --verify --quiet "origin/$2^{commit}" || git rev-parse --verify "$2^{commit}")
+              git worktree add --quiet --detach "../$1" "$commit"
+              cargo build --release --quiet --bin stormefish --manifest-path "../$1/Cargo.toml"
+              cp "../$1/target/release/stormefish" "out/$1"
+              echo "${commit:0:7}"
+          }
+          rustc --version
+          new=$(build new "$NEW")
+          base=$(build base "$BASE")
+          cargo build --release --quiet --example match
+          cp target/release/examples/match openings/lichess.txt scripts/cloud_round.sh out/
+          pace="$TIME (seconds + seconds per move)"
+          [[ $TIME == *+* ]] || pace="$TIME ms per move"
+          {
+              echo "A: $NEW ($new), against $BASE ($base)"
+              echo "$pace, 1 thread, on GitHub:"
+          } | tee out/header.txt
+      - name: Plan the first round
+        id: plan
+        run: |
+          echo "jobs=$(jq -nc --argjson n "$JOBS" '[range(1; $n + 1)]')" >> "$GITHUB_OUTPUT"
+          bash scripts/cloud_round.sh out/match "$MAX" "$JOBS" "$ELO0" "$ELO1" | tail -n 1 >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with: { name: engines, path: out/, retention-days: 7 }
+
+  round1:
+    needs: build
+    uses: ./.github/workflows/match-round.yml
+    with:
+      round: '1'
+      games: ${{ needs.build.outputs.next }}
+      jobs: ${{ needs.build.outputs.jobs }}
+      time: ${{ needs.build.outputs.time }}
+      max: ${{ needs.build.outputs.max }}
+      elo0: ${{ needs.build.outputs.elo0 }}
+      elo1: ${{ needs.build.outputs.elo1 }}
+
+  round2:
+    needs: [build, round1]
+    if: needs.round1.outputs.next != '0'
+    uses: ./.github/workflows/match-round.yml
+    with:
+      round: '2'
+      games: ${{ needs.round1.outputs.next }}
+      jobs: ${{ needs.build.outputs.jobs }}
+      time: ${{ needs.build.outputs.time }}
+      max: ${{ needs.build.outputs.max }}
+      elo0: ${{ needs.build.outputs.elo0 }}
+      elo1: ${{ needs.build.outputs.elo1 }}
+
+  round3:
+    needs: [build, round2]
+    if: needs.round2.outputs.next != '0'
+    uses: ./.github/workflows/match-round.yml
+    with:
+      round: '3'
+      games: ${{ needs.round2.outputs.next }}
+      jobs: ${{ needs.build.outputs.jobs }}
+      time: ${{ needs.build.outputs.time }}
+      max: ${{ needs.build.outputs.max }}
+      elo0: ${{ needs.build.outputs.elo0 }}
+      elo1: ${{ needs.build.outputs.elo1 }}
+
+  round4:
+    needs: [build, round3]
+    if: needs.round3.outputs.next != '0'
+    uses: ./.github/workflows/match-round.yml
+    with:
+      round: '4'
+      games: ${{ needs.round3.outputs.next }}
+      jobs: ${{ needs.build.outputs.jobs }}
+      time: ${{ needs.build.outputs.time }}
+      max: ${{ needs.build.outputs.max }}
+      elo0: ${{ needs.build.outputs.elo0 }}
+      elo1: ${{ needs.build.outputs.elo1 }}
+
+  round5:
+    needs: [build, round4]
+    if: needs.round4.outputs.next != '0'
+    uses: ./.github/workflows/match-round.yml
+    with:
+      round: '5'
+      games: ${{ needs.round4.outputs.next }}
+      jobs: ${{ needs.build.outputs.jobs }}
+      time: ${{ needs.build.outputs.time }}
+      max: ${{ needs.build.outputs.max }}
+      elo0: ${{ needs.build.outputs.elo0 }}
+      elo1: ${{ needs.build.outputs.elo1 }}
+
+  round6:
+    needs: [build, round5]
+    if: needs.round5.outputs.next != '0'
+    uses: ./.github/workflows/match-round.yml
+    with:
+      round: '6'
+      games: ${{ needs.round5.outputs.next }}
+      jobs: ${{ needs.build.outputs.jobs }}
+      time: ${{ needs.build.outputs.time }}
+      max: ${{ needs.build.outputs.max }}
+      elo0: ${{ needs.build.outputs.elo0 }}
+      elo1: ${{ needs.build.outputs.elo1 }}
+
+  round7:
+    needs: [build, round6]
+    if: needs.round6.outputs.next != '0'
+    uses: ./.github/workflows/match-round.yml
+    with:
+      round: '7'
+      games: ${{ needs.round6.outputs.next }}
+      jobs: ${{ needs.build.outputs.jobs }}
+      time: ${{ needs.build.outputs.time }}
+      max: ${{ needs.build.outputs.max }}
+      elo0: ${{ needs.build.outputs.elo0 }}
+      elo1: ${{ needs.build.outputs.elo1 }}
