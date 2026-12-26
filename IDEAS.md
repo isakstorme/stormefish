@@ -50,6 +50,16 @@ The bench command below can confirm that, so build it first.
 - [x] **Tactical test suite:** count how many positions with a known best move are
       solved
 - [x] **Rating ladder:** estimate Elo against Stockfish at several strengths
+- [ ] **Rating on the CCRL scale:** play a few hundred games against each of 4 or 5
+      open source engines with a CCRL blitz rating (2 minutes + 1 second) between
+      about 2400 and 2900, and compute the rating that fits the results. More
+      reliable than Stockfish at limited strength, which `scripts/gauntlet.sh` uses
+      at much faster games than it was calibrated for. Use the versions CCRL rated,
+      and a clock as close to theirs as time allows. Only run these engines: do not
+      read their code. Do it again for each release.
+- [ ] **Listed by CCRL:** after the neural network, ask the CCRL testers to rate a
+      release. It needs ready-made programs, also for Windows, and an engine that
+      never crashes or loses on time.
 - [ ] **Checks on GitHub:** run the tests and bench on every pull request
 - [ ] **Matches on GitHub Actions:** long matches slow down the computer. GitHub's
       standard runners are free for public repositories, so a workflow started by
