@@ -56,6 +56,7 @@ dkms.conf
 
 # Rust, and the engine installed by scripts/install_engine.sh
 /target
+/training/trainer/target
 /bin
 
 # Downloaded games and secrets
