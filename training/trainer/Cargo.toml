@@ -1,0 +1,19 @@
+[package]
+name = "trainer"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Its own workspace, so the engine does not depend on the trainer's libraries.
+[workspace]
+
+[dependencies]
+bulletformat = "1.8.0"
+
+[dependencies.bullet]
+git = "https://github.com/jw1912/bullet"
+rev = "ba82af5be80205abb930a9f94a7024d7ecd3ea6a"
+package = "bullet_lib"
+
+[features]
+cuda = ["bullet/cuda"]
