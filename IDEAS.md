@@ -172,6 +172,12 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       bench gave -5% to +10% speed, but a game was running (2026-12-26). Measure again
       with nothing else running, and also after the neural network, where the compiler
       can use AVX2. The bench must give the same nodes.
+- [ ] **Raspberry Pi:** the user wants a version for it later. Start with the same engine:
+      build it on a Pi 5, compare `bench`, and write the network's output and update for its
+      processor (NEON), since the fast versions are for AVX2. Then find the best number of
+      threads and network size with matches on the Pi. Cinder has about 3000 in bullet on
+      Lichess with 2 threads on a Pi 5 (<https://lichess.org/@/cinder-bot>, 2026-12-27).
+      Make it a project of its own only if it should differ from Stormefish.
 - [ ] **Profile-guided build (PGO):** the compiler records which code the engine uses most,
       and builds it again with that knowledge. Rust-In-Pieces reports about +15 Elo
       (<https://github.com/tam137/Rust-In-Pieces/releases>). Tried on 2026-12-27 and
