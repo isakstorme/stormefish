@@ -89,6 +89,8 @@ pub struct Searcher {
     node_limit: u64,
     deadline: Option<Instant>,
     root_best: Option<Move>,
+    /// Nodes this search spent on each move in the root position.
+    root_nodes: Vec<(Move, u64)>,
     /// Print UCI `info` lines while searching.
     pub verbose: bool,
 }
@@ -111,6 +113,7 @@ impl Searcher {
             node_limit: u64::MAX,
             deadline: None,
             root_best: None,
+            root_nodes: Vec::new(),
             verbose: false,
         }
     }
@@ -195,6 +198,7 @@ impl Searcher {
 
         let legal = board.legal_moves();
         let mut best = *legal.first()?;
+        self.root_nodes = legal.iter().map(|&mv| (mv, 0)).collect();
         let mut score = 0;
         // Iterations in a row that kept the best move.
         let mut stable = 0;
@@ -233,7 +237,7 @@ impl Searcher {
                 self.report(board, depth, score, start.elapsed());
             }
             let timed = limits.clock.is_some();
-            let soft = if timed { soft.map(|t| t.mul_f64(patience(stable))) } else { soft };
+            let soft = if timed { soft.map(|t| t.mul_f64(patience(stable, self.effort(best)))) } else { soft };
             if soft.is_some_and(|t| start.elapsed() >= t)
                 || (timed && (legal.len() == 1 || MATE - score.abs() <= depth))
             {
@@ -241,6 +245,12 @@ impl Searcher {
             }
         }
         Some((best, score))
+    }
+
+    /// The share of the nodes in this search that went into one move of the root position.
+    fn effort(&self, mv: Move) -> f64 {
+        let nodes = self.root_nodes.iter().find(|(m, _)| *m == mv).map_or(0, |(_, n)| *n);
+        nodes as f64 / self.nodes.max(1) as f64
     }
 
     fn report(&self, board: &Position, depth: i32, score: i32, elapsed: Duration) {
@@ -423,6 +433,7 @@ impl Searcher {
             }
 
             self.played[ply] = moved(board, mv);
+            let nodes_before = self.nodes;
             let mut s;
             if i == 0 {
                 s = -self.pvs(&next, depth - 1, -beta, -alpha, ply + 1, true);
@@ -441,6 +452,10 @@ impl Searcher {
                 if s > alpha && s < beta {
                     s = -self.pvs(&next, depth - 1, -beta, -alpha, ply + 1, true);
                 }
+            }
+            if ply == 0 {
+                let spent = self.nodes - nodes_before;
+                self.root_nodes.iter_mut().filter(|(m, _)| *m == mv).for_each(|(_, n)| *n += spent);
             }
             if self.stopped {
                 break;
