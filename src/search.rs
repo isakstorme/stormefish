@@ -80,6 +80,9 @@ pub struct Searcher {
     /// null move.
     played: [Played; MAX_PLY + 1],
     killers: [[Option<Move>; 2]; MAX_PLY + 1],
+    /// Static evaluation at each ply of the current line, for the side to move
+    /// there. `None` where it was in check.
+    evals: [Option<i32>; MAX_PLY + 1],
     /// Position hashes of the game so far followed by the current search path.
     path: Vec<u64>,
     evaluator: Evaluator,
@@ -105,6 +108,7 @@ impl Searcher {
             continuation: [Continuation::new(), Continuation::new()],
             played: [None; MAX_PLY + 1],
             killers: [[None; 2]; MAX_PLY + 1],
+            evals: [None; MAX_PLY + 1],
             path: Vec::new(),
             evaluator: Evaluator::new(MAX_PLY),
             stop,
@@ -313,6 +317,8 @@ impl Searcher {
         null_ok: bool,
     ) -> i32 {
         let in_check = !board.checkers().is_empty();
+        // Cleared before any early return, so no entry from another line is left here.
+        self.evals[ply] = None;
         if in_check {
             depth += 1;
         }
@@ -367,6 +373,10 @@ impl Searcher {
 
         let us = board.side_to_move();
         let eval = self.evaluator.evaluate(board, ply);
+        if !in_check {
+            self.evals[ply] = Some(eval);
+        }
+        let improving = is_improving(&self.evals, ply);
         if !pv_node && !in_check && beta.abs() < MATE_BOUND {
             // Razoring: so far behind that only captures could help.
             if depth <= 2 && eval + 250 * depth <= alpha {
@@ -376,7 +386,9 @@ impl Searcher {
                 }
             }
             // Reverse futility: far enough ahead that a quiet move will hold beta.
-            if depth <= 6 && eval - 80 * depth >= beta {
+            // Being ahead and still improving is safer, so it needs less.
+            let margin = if improving { 60 } else { 80 };
+            if depth <= 6 && eval - margin * depth >= beta {
                 return eval;
             }
             // Null move: if passing still beats beta, a real move will too.
@@ -421,7 +433,9 @@ impl Searcher {
             if quiet && !pv_node && !in_check && !gives_check && best > -MATE_BOUND {
                 // Late quiet moves at low depth, or quiet moves in a hopeless
                 // position, very rarely change the result.
-                if depth <= 4 && quiets.len() as i32 > 4 + depth * depth * 2 {
+                let limit = 4 + depth * depth * 2;
+                let limit = if improving { limit } else { limit / 2 };
+                if depth <= 4 && quiets.len() as i32 > limit {
                     continue;
                 }
                 if depth <= 5 && eval + 100 + 100 * depth <= alpha {
@@ -448,6 +462,7 @@ impl Searcher {
                 if quiet && depth >= 3 && i >= 3 && !in_check {
                     r = (0.5 + (depth as f32).ln() * (i as f32).ln() / 2.0) as i32;
                     r -= pv_node as i32 + gives_check as i32;
+                    r += !improving as i32;
                     r = r.clamp(0, depth - 2);
                 }
                 s = -self.pvs(&next, depth - 1 - r, -alpha - 1, -alpha, ply + 1, true);
@@ -654,6 +669,17 @@ fn moved(board: &Position, mv: Move) -> Played {
     board.piece_on(mv.from).map(|piece| (piece, mv.to))
 }
 
+/// Is the side to move better off than at its previous turn, two plies earlier?
+/// If it was in check then, its turn before that counts instead. A side in check
+/// is not improving. With nothing to compare with (near the root, or after a
+/// series of checks) the answer is yes, so that late moves are not cut without
+/// a reason. The idea is described on chessprogramming.org ("Improving").
+fn is_improving(evals: &[Option<i32>], ply: usize) -> bool {
+    let Some(now) = evals[ply] else { return false };
+    let earlier = |plies: usize| ply.checked_sub(plies).and_then(|p| evals[p]);
+    earlier(2).or_else(|| earlier(4)).is_none_or(|before| now > before)
+}
+
 fn to_tt(score: i32, ply: usize) -> i32 {
     match score {
         s if s > MATE_BOUND => s + ply as i32,
@@ -759,6 +785,29 @@ mod tests {
         // Queen and king versus king, mate in two.
         let (_, score) = run("7k/8/5K2/8/8/8/8/6Q1 w - - 0 1", 6);
         assert!(score >= MATE - 3, "{score}");
+    }
+
+    #[test]
+    fn improving_compares_with_our_previous_turn() {
+        // The opponent's evaluations, at the odd plies, never matter.
+        assert!(is_improving(&[Some(10), Some(500), Some(11)], 2));
+        assert!(!is_improving(&[Some(10), Some(-500), Some(10)], 2));
+        assert!(!is_improving(&[Some(10), Some(-500), Some(9)], 2));
+        // Two plies earlier comes before four plies earlier.
+        assert!(!is_improving(&[Some(0), None, Some(50), None, Some(20)], 4));
+        // In check two plies earlier: compare with four plies earlier.
+        assert!(is_improving(&[Some(10), Some(0), None, Some(0), Some(20)], 4));
+        assert!(!is_improving(&[Some(30), Some(0), None, Some(0), Some(20)], 4));
+        // In check now.
+        assert!(!is_improving(&[Some(10), Some(0), None], 2));
+        assert!(!is_improving(&[None], 0));
+        // Nothing to compare with.
+        assert!(is_improving(&[Some(-300)], 0));
+        assert!(is_improving(&[Some(0), Some(-300)], 1));
+        assert!(is_improving(&[None, Some(0), Some(-300)], 2));
+        assert!(is_improving(&[None, Some(0), None, Some(0), Some(-300)], 4));
+        // Deeper entries, left from other lines, are not read.
+        assert!(is_improving(&[Some(0), Some(0), Some(5), Some(0), Some(900)], 2));
     }
 
     #[test]

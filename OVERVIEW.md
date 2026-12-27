@@ -50,13 +50,17 @@ the helpers stop when it is done. In tests, 4 threads beat 1 thread by about
 | Check extension | One ply deeper when in check. |
 | Internal iterative reduction | One ply shallower at depth 5+ when the table has no move to try first. |
 | Razoring | Depth 1 and 2: if the evaluation is 250 centipawns per ply or more below alpha, only search captures, and stop if they do not help. |
-| Reverse futility pruning | Depth 6 or less: stop if the evaluation beats beta by 80 centipawns per ply. |
+| Reverse futility pruning | Depth 6 or less: stop if the evaluation beats beta by 80 centipawns per ply, or 60 when improving. |
 | Null move pruning | Depth 3+: if passing the turn still beats beta, stop. The reduction is 3 + depth/4. Not used when the side to move has only pawns and king, because of zugzwang. |
-| Late move pruning | Depth 4 or less: skip quiet moves once more than 4 + 2·depth² have been tried. |
+| Late move pruning | Depth 4 or less: skip quiet moves once more than 4 + 2·depth² have been tried, or half as many when not improving. |
 | Futility pruning | Depth 5 or less: skip quiet moves when the evaluation is at least 100 + 100·depth centipawns below alpha. |
-| Late move reductions | Depth 3+: quiet moves from the fourth onwards are searched shallower, by an amount that grows with ln(depth)·ln(move number). |
+| Late move reductions | Depth 3+: quiet moves from the fourth onwards are searched shallower, by an amount that grows with ln(depth)·ln(move number), and by one ply more when not improving. |
 | Delta pruning | Quiescence only: skip captures that cannot reach alpha even with a 200 centipawn margin. |
 | SEE pruning | Depth 6 or less: skip moves that lose more than 60 centipawns per ply (quiet moves) or 100 (captures) by static exchange. In quiescence: skip every capture that loses material. |
+
+A position is improving when the side to move is not in check and its evaluation
+is higher than at its previous turn, two plies earlier. If it was in check then,
+the turn before that counts; with nothing to compare with, it counts as improving.
 
 **Move ordering.** Alpha-beta cuts off more when good moves come first. The
 order is:
