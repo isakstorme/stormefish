@@ -17,6 +17,54 @@ const INF: i32 = 31_000;
 /// Scores beyond this are "mate in n".
 const MATE_BOUND: i32 = MATE - 1_000;
 const MAX_PLY: usize = 120;
+/// Quiet moves are ordered by the sum of three history scores, which must stay
+/// below the killer moves (80,000).
+const HISTORY_MAX: i32 = 16_384;
+
+/// The move played at a ply: the piece that moved and its destination.
+type Played = Option<(Piece, Square)>;
+
+/// Scores for moves by [piece][destination].
+type MoveScores = [[i16; 64]; 6];
+
+/// Continuation history: how well quiet moves did right after a certain earlier
+/// move. The idea is described on
+/// <https://www.chessprogramming.org/History_Heuristic>.
+struct Continuation(Vec<MoveScores>);
+
+impl Continuation {
+    fn new() -> Self {
+        // A `Vec`, so the table (0.6 MB) is never built on the stack.
+        Self(vec![[[0; 64]; 6]; 2 * 6 * 64])
+    }
+
+    /// `us` is the side to move now, not the side that played `earlier`.
+    fn index(us: Color, (piece, to): (Piece, Square)) -> usize {
+        (us as usize * 6 + piece as usize) * 64 + to.index()
+    }
+
+    /// The scores of the moves of `us` after `earlier`, if there was such a move.
+    fn after(&self, us: Color, earlier: Played) -> Option<&MoveScores> {
+        earlier.map(|m| &self.0[Self::index(us, m)])
+    }
+
+    fn update(&mut self, us: Color, earlier: Played, (piece, to): (Piece, Square), delta: i32) {
+        if let Some(m) = earlier {
+            let h = &mut self.0[Self::index(us, m)][piece as usize][to.index()];
+            *h = adjusted(*h as i32, delta) as i16;
+        }
+    }
+
+    fn values(&mut self) -> impl Iterator<Item = &mut i16> {
+        self.0.iter_mut().flatten().flatten()
+    }
+}
+
+/// A history score after a bonus or penalty. The pull towards zero keeps it
+/// within +-`HISTORY_MAX`.
+fn adjusted(h: i32, delta: i32) -> i32 {
+    h + delta - h * delta.abs() / HISTORY_MAX
+}
 
 pub struct Searcher {
     tt: Arc<Table>,
@@ -26,6 +74,11 @@ pub struct Searcher {
     /// Tells the helpers to stop when this searcher is done.
     helper_stop: Arc<AtomicBool>,
     history: [[[i32; 64]; 64]; 2],
+    /// Scores after the opponent's last move, and after our own move before it.
+    continuation: [Continuation; 2],
+    /// The move played at each ply of the current search path; `None` for a
+    /// null move.
+    played: [Played; MAX_PLY + 1],
     killers: [[Option<Move>; 2]; MAX_PLY + 1],
     /// Position hashes of the game so far followed by the current search path.
     path: Vec<u64>,
@@ -47,6 +100,8 @@ impl Searcher {
             helpers: Vec::new(),
             helper_stop: Arc::default(),
             history: [[[0; 64]; 64]; 2],
+            continuation: [Continuation::new(), Continuation::new()],
+            played: [None; MAX_PLY + 1],
             killers: [[None; 2]; MAX_PLY + 1],
             path: Vec::new(),
             evaluator: Evaluator::new(MAX_PLY),
@@ -80,9 +135,16 @@ impl Searcher {
 
     pub fn new_game(&mut self) {
         self.tt.clear();
-        self.history = [[[0; 64]; 64]; 2];
+        self.clear_history();
         for helper in &mut self.helpers {
-            helper.history = [[[0; 64]; 64]; 2];
+            helper.clear_history();
+        }
+    }
+
+    fn clear_history(&mut self) {
+        self.history = [[[0; 64]; 64]; 2];
+        for h in self.continuation.iter_mut().flat_map(Continuation::values) {
+            *h = 0;
         }
     }
 
@@ -126,6 +188,10 @@ impl Searcher {
         for h in self.history.iter_mut().flatten().flatten() {
             *h /= 4;
         }
+        for table in &mut self.continuation {
+            table.values().for_each(|h| *h /= 4);
+        }
+        self.played = [None; MAX_PLY + 1];
 
         let legal = board.legal_moves();
         let mut best = *legal.first()?;
@@ -302,6 +368,7 @@ impl Searcher {
                 if let Some(next) = board.null_move() {
                     let r = 3 + depth / 4;
                     self.path.push(board.hash());
+                    self.played[ply] = None;
                     let s = -self.pvs(&next, depth - 1 - r, -beta, -beta + 1, ply + 1, false);
                     self.path.pop();
                     if self.stopped {
@@ -351,6 +418,7 @@ impl Searcher {
                 }
             }
 
+            self.played[ply] = moved(board, mv);
             let mut s;
             if i == 0 {
                 s = -self.pvs(&next, depth - 1, -beta, -alpha, ply + 1, true);
@@ -383,7 +451,7 @@ impl Searcher {
                     }
                     if alpha >= beta {
                         if quiet {
-                            self.reward(us, mv, &quiets, depth, ply);
+                            self.reward(board, mv, &quiets, depth, ply);
                         }
                         break;
                     }
@@ -475,6 +543,7 @@ impl Searcher {
             }
             let mut next = board.clone();
             next.play(mv);
+            self.played[ply] = moved(board, mv);
             let s = -self.quiesce(&next, -beta, -alpha, ply + 1);
             if self.stopped {
                 return 0;
@@ -490,16 +559,27 @@ impl Searcher {
         best
     }
 
-    fn reward(&mut self, us: Color, mv: Move, tried: &[Move], depth: i32, ply: usize) {
+    /// The opponent's last move and our own move before it, as seen from `ply`.
+    /// Moves from before the search are not known.
+    fn earlier(&self, ply: usize) -> [Played; 2] {
+        [1, 2].map(|back| ply.checked_sub(back).and_then(|p| self.played[p]))
+    }
+
+    fn reward(&mut self, board: &Position, mv: Move, tried: &[Move], depth: i32, ply: usize) {
         if self.killers[ply][0] != Some(mv) {
             self.killers[ply][1] = self.killers[ply][0];
             self.killers[ply][0] = Some(mv);
         }
         let bonus = (depth * depth * 16).min(1200);
-        let table = &mut self.history[us as usize];
+        let us = board.side_to_move();
+        let earlier = self.earlier(ply);
         let mut update = |m: Move, delta: i32| {
-            let h = &mut table[m.from.index()][m.to.index()];
-            *h += delta - *h * delta.abs() / 16_384;
+            let h = &mut self.history[us as usize][m.from.index()][m.to.index()];
+            *h = adjusted(*h, delta);
+            let piece = board.piece_on(m.from).unwrap();
+            for (table, earlier) in self.continuation.iter_mut().zip(earlier) {
+                table.update(us, earlier, (piece, m.to), delta);
+            }
         };
         update(mv, bonus);
         for &m in tried {
@@ -514,7 +594,9 @@ impl Searcher {
         tt_move: Option<Move>,
         ply: usize,
     ) -> Vec<(i32, Move)> {
-        let us = board.side_to_move() as usize;
+        let us = board.side_to_move();
+        let [last, own] = self.earlier(ply);
+        let after = [self.continuation[0].after(us, last), self.continuation[1].after(us, own)];
         moves
             .iter()
             .map(|&mv| {
@@ -530,12 +612,22 @@ impl Searcher {
                 } else if self.killers[ply][1] == Some(mv) {
                     80_000
                 } else {
-                    self.history[us][mv.from.index()][mv.to.index()]
+                    let piece = board.piece_on(mv.from).unwrap();
+                    self.history[us as usize][mv.from.index()][mv.to.index()]
+                        + after
+                            .iter()
+                            .flatten()
+                            .map(|scores| scores[piece as usize][mv.to.index()] as i32)
+                            .sum::<i32>()
                 };
                 (score, mv)
             })
             .collect()
     }
+}
+
+fn moved(board: &Position, mv: Move) -> Played {
+    board.piece_on(mv.from).map(|piece| (piece, mv.to))
 }
 
 fn to_tt(score: i32, ply: usize) -> i32 {
@@ -660,6 +752,55 @@ mod tests {
         let board = "7k/5Q2/6K1/8/8/8/8/8 b - - 0 1".parse().unwrap();
         let mut s = Searcher::new(1, Arc::default());
         assert!(s.search(&board, &[], &Limits::default()).is_none());
+    }
+
+    #[test]
+    fn continuation_history_depends_on_the_earlier_moves() {
+        let mut s = Searcher::new(1, Arc::default());
+        let board = Position::default();
+        let [good, bad] = ["g1f3", "a2a3"].map(|m| m.parse().unwrap());
+        let score = |s: &Searcher, mv| s.score_moves(&board, &[mv], None, 2)[0].0;
+        let last = Some((Piece::Pawn, "e5".parse().unwrap()));
+        let own = Some((Piece::Pawn, "e4".parse().unwrap()));
+
+        s.played[..2].copy_from_slice(&[own, last]);
+        s.reward(&board, good, &[bad], 5, 2);
+        s.killers = [[None; 2]; MAX_PLY + 1];
+        assert_eq!((score(&s, good), score(&s, bad)), (3 * 400, -3 * 400));
+        // One of the earlier moves is another one, or a null move.
+        s.played[1] = Some((Piece::Knight, "e5".parse().unwrap()));
+        assert_eq!(score(&s, good), 2 * 400);
+        s.played[..2].copy_from_slice(&[None, last]);
+        assert_eq!(score(&s, good), 2 * 400);
+        // After a null move and at the root, only the ordinary history counts,
+        // and only it is updated.
+        s.played[..2].copy_from_slice(&[None, None]);
+        assert_eq!(score(&s, good), 400);
+        assert_eq!(s.score_moves(&board, &[good], None, 0)[0].0, 400);
+        s.reward(&board, good, &[], 5, 2);
+        s.killers = [[None; 2]; MAX_PLY + 1];
+        let ordinary = score(&s, good);
+        s.played[..2].copy_from_slice(&[own, last]);
+        assert_eq!(score(&s, good), ordinary + 2 * 400);
+
+        s.new_game();
+        assert_eq!(score(&s, good), 0);
+    }
+
+    #[test]
+    fn quiet_scores_stay_between_captures_and_killers() {
+        let mut s = Searcher::new(1, Arc::default());
+        let board = Position::default();
+        let [good, bad] = ["g1f3", "a2a3"].map(|m| m.parse().unwrap());
+        s.played[0] = Some((Piece::Pawn, "e4".parse().unwrap()));
+        s.played[1] = Some((Piece::Pawn, "e5".parse().unwrap()));
+        for _ in 0..1000 {
+            s.reward(&board, good, &[bad], 20, 2);
+        }
+        s.killers = [[None; 2]; MAX_PLY + 1];
+        let scores = s.score_moves(&board, &[good, bad], None, 2);
+        assert!((40_000..=3 * HISTORY_MAX).contains(&scores[0].0), "{scores:?}");
+        assert!((-3 * HISTORY_MAX..=-40_000).contains(&scores[1].0), "{scores:?}");
     }
 
     #[test]
