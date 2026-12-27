@@ -15,15 +15,16 @@ use crate::types::{Color, Piece, Square};
 
 /// The number of hidden values, for each side. For a network of another size, change this
 /// and replace network.bin: see training/README.md.
-const HIDDEN: usize = 128;
+const HIDDEN: usize = 256;
 /// So many hidden values are updated at once: with AVX2, they fit in half the registers.
 const BLOCK: usize = 128;
 const _: () = assert!(HIDDEN % BLOCK == 0, "HIDDEN must be a multiple of BLOCK");
 /// One is this number in the hidden values and in the output weights.
 const QA: i32 = 255;
 const QB: i32 = 64;
-/// Converts the output to centipawns.
-const SCALE: i64 = 400;
+/// Converts the output to centipawns. Training used 400, but this network then gives
+/// about twice the scores of the first ones, for which the search has its margins.
+const SCALE: i64 = 190;
 /// Keeps scores away from those that mean mate.
 pub(crate) const MAX_SCORE: i64 = 20_000;
 
@@ -277,7 +278,7 @@ mod tests {
                 sum += value.clamp(0, 255).pow(2) * outputs[i] as i64;
             }
         }
-        ((sum / 255 + NETWORK.bias as i64) * 400 / (255 * 64)) as i32
+        ((sum / 255 + NETWORK.bias as i64) * SCALE / (255 * 64)) as i32
     }
 
     fn puzzles() -> impl Iterator<Item = Position> {
@@ -303,10 +304,10 @@ mod tests {
     #[test]
     fn known_scores() {
         for (fen, score) in [
-            ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 41),
-            ("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 1278),
-            ("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1", -1192),
-            ("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1", 46),
+            ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 39),
+            ("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 1960),
+            ("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1", -1891),
+            ("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1", 10),
         ] {
             assert_eq!(Evaluator::new(0).evaluate(&fen.parse().unwrap(), 0), score, "{fen}");
         }
