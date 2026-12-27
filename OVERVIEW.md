@@ -65,7 +65,9 @@ order is:
    first and then least valuable attacker (MVV-LVA)
 3. Two killer moves: quiet moves that recently caused a cutoff at the same ply
 4. Other quiet moves by history score, which rises when a move causes a cutoff
-   and falls when it was tried without success
+   and falls when it was tried without success. It is the sum of three scores: one
+   for the move itself, and two ("continuation history") for the move as an answer
+   to the opponent's last move and as a follow-up to our own move before that
 5. Captures that lose material
 
 Static exchange evaluation (SEE) decides whether a capture loses material. It
