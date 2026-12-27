@@ -237,7 +237,12 @@ impl Searcher {
                 self.report(board, depth, score, start.elapsed());
             }
             let timed = limits.clock.is_some();
-            let soft = if timed { soft.map(|t| t.mul_f64(patience(stable, self.effort(best)))) } else { soft };
+            // A fixed time for the move takes precedence over a clock, and is used in full.
+            let soft = if timed && limits.movetime.is_none() {
+                soft.map(|t| t.mul_f64(patience(stable, self.effort(best))))
+            } else {
+                soft
+            };
             if soft.is_some_and(|t| start.elapsed() >= t)
                 || (timed && (legal.len() == 1 || MATE - score.abs() <= depth))
             {
