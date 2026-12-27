@@ -105,8 +105,8 @@ pub struct Searcher {
     root_best: Option<Move>,
     /// Nodes this search spent on each move in the root position.
     root_nodes: Vec<(Move, u64)>,
-    /// The last depth that was searched to the end.
-    depth: i32,
+    /// The last depth that was searched to the end, with its best move and score.
+    finished: Option<(i32, Move, i32)>,
     /// Moves that may not be played in the root position, to find the best of the others.
     pub excluded: Vec<Move>,
     /// Print UCI `info` lines while searching.
@@ -135,7 +135,7 @@ impl Searcher {
             deadline: None,
             root_best: None,
             root_nodes: Vec::new(),
-            depth: 0,
+            finished: None,
             excluded: Vec::new(),
             verbose: false,
         }
@@ -179,9 +179,11 @@ impl Searcher {
         self.nodes
     }
 
-    /// The depth of the last search, which its score comes from.
-    pub fn depth(&self) -> i32 {
-        self.depth
+    /// The last depth that the search finished, with the best move and its score there.
+    /// `search` can return a better move from a deeper search that was cut short, but then
+    /// with the score of this one.
+    pub fn finished(&self) -> Option<(i32, Move, i32)> {
+        self.finished
     }
 
     /// Finds the best move. `game` holds the hash of every earlier
@@ -214,7 +216,7 @@ impl Searcher {
         self.deadline = hard.map(|t| start + t);
         self.node_limit = limits.nodes.unwrap_or(u64::MAX);
         self.nodes = 0;
-        self.depth = 0;
+        self.finished = None;
         self.stopped = false;
         self.path = game.to_vec();
         self.moves.clear();
@@ -266,7 +268,7 @@ impl Searcher {
                 break;
             }
             score = value;
-            self.depth = depth;
+            self.finished = Some((depth, best, score));
             if self.verbose {
                 self.report(board, depth, score, start.elapsed());
             }
@@ -978,7 +980,7 @@ mod tests {
         let mut found = Vec::new();
         for _ in 0..3 {
             let (mv, score) = s.search(&board, &[], &limits).unwrap();
-            assert_eq!(s.depth(), 5);
+            assert_eq!(s.finished(), Some((5, mv, score)));
             found.push((mv.to_string(), score == MATE - 1));
             s.excluded.push(mv);
         }

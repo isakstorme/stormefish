@@ -47,9 +47,11 @@ that is reached in several ways is searched once.
 It first finds the best move and its score. Then it searches again without that move, to the
 same depth, to get the score of the second move, and so on. It stops at three moves, or when
 a move is more than 10 centipawns worse than the best. In a small test this took twice the
-time of one search.
+time of one search: 5,000 positions at 30 seconds take about 20 hours with 4 searches at a
+time. Only depths that were finished count, so every score belongs to its move.
 
 Every result is saved at once, so it can be stopped at any time: the same command continues.
+Only one builder at a time can use a file.
 It refuses to continue a book made with another network or search time, since the scores
 would not be comparable. The file is text, as described in `src/searched_book.rs`. Its second
 line tells how it was made.
@@ -228,9 +230,9 @@ bottom of each file:
 | `src/tt.rs` | Packing of table entries |
 | `src/book.rs` | Move picking, position keys, and that every move in the book is legal |
 | `src/searched_book.rs` | Reading and writing the file, refusing a damaged one, the random choice, and leaving repetitions to the search |
-| `src/pgn.rs` | Reading tags and moves, without comments and variations |
+| `src/pgn.rs` | Reading tags and moves, without comments and variations, also when a line is damaged |
 | `src/bench.rs` | The node count is the same twice in a row |
-| `examples/build_book.rs` | The most likely positions come first and are searched once, continuing after a stop, and which moves are saved |
+| `examples/build_book.rs` | The most likely positions come first and are searched once, continuing after a stop, one builder for each file, and which moves are saved with which scores |
 | `examples/match.rs` | Reading time controls and openings, and adding up the parts of a match |
 | `examples/openings.rs` | Reading moves from a PGN |
 | `examples/selfplay.rs` | A game can be repeated exactly, and a saved position is read back unchanged |
