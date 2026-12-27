@@ -48,7 +48,7 @@ the helpers stop when it is done. In tests, 4 threads beat 1 thread by about
 | Technique | Condition |
 | --- | --- |
 | Check extension | One ply deeper when in check. |
-| Singular extension | Depth 8+, not in check: search the table move one ply deeper when it is much better than all others. To find out, the other moves are searched to about half the depth; the table move is singular if none comes within 40 centipawns of its table score. |
+| Singular extension | Depth 8+, not in check: search the table move one ply deeper when it is much better than all others. To find out, the other moves are searched to about half the depth; the table move is singular if none comes within 80 centipawns of its table score. |
 | Internal iterative reduction | One ply shallower at depth 5+ when the table has no move to try first. |
 | Razoring | Depth 1 and 2: if the evaluation is 250 centipawns per ply or more below alpha, only search captures, and stop if they do not help. |
 | Reverse futility pruning | Depth 6 or less: stop if the evaluation beats beta by 80 centipawns per ply, or 60 when improving. |

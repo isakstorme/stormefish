@@ -22,7 +22,7 @@ const MAX_PLY: usize = 120;
 const HISTORY_MAX: i32 = 16_384;
 /// The table move is singular if every other move scores more than this many
 /// centipawns below its table score.
-const SINGULAR_MARGIN: i32 = 40;
+const SINGULAR_MARGIN: i32 = 80;
 
 /// The move played at a ply: the piece that moved and its destination.
 type Played = Option<(Piece, Square)>;
