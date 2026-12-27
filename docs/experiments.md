@@ -2,7 +2,8 @@
 
 Every change tried on the way to `main-candidate`, also those that failed. The forecast
 is written before the match. Matches are at 5+0.05 against the branch's base, unless
-noted; Elo is with its 95% interval.
+noted; Elo is with its 95% interval. SPRT asked [0, 10] up to and including continuation
+history, and [0, 5] after that, because two gains in a row landed around 6.
 
 | Date | Change (branch) | Forecast | Result | Decision |
 |---|---|---|---|---|
