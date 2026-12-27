@@ -109,7 +109,7 @@ left. This is set under `online_moves:` in `lichess/config.yml`.
 ### Challenging other bots
 
 `scripts/run_bot.sh` only accepts challenges. To also have it challenge other
-bots when it has been idle for five minutes, start it with:
+bots when it has been idle for a minute, start it with:
 
 ```sh
 scripts/run_bot_matchmaking.sh

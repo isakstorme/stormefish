@@ -55,7 +55,7 @@ greeting:
 # scripts/run_bot_matchmaking.sh turns it on.
 matchmaking:
   allow_matchmaking: false  # set by the scripts above; leave it false here
-  challenge_timeout: 5      # minutes idle before it challenges a bot; Lichess allows 100 bot games a day
+  challenge_timeout: 1      # minutes idle before it challenges a bot; Lichess allows 100 bot games a day
   challenge_initial_time:   # seconds, picked at random
     - 60
     - 180
