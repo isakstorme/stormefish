@@ -187,18 +187,32 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       Test with a clock (the default): a fixed time per move cannot show any of
       this.
 - [x] **Richer evaluation:** pawn structure, king safety and mobility
-- [ ] **Better transposition table** (`src/tt.rs`): three small changes, each tested on
-      its own:
-      - *What to keep:* a new entry now always replaces the old one. Keep a deeper entry
-        of the same search instead, but let entries from earlier moves in the game go
-        first. Look at a few slots for each key and replace the least useful one. Test
-        with a small `Hash` too, since a full table is where this matters.
+- [ ] **Better transposition table** (`src/tt.rs`): small changes, each tested on its own:
       - *Store the network's score:* a position that comes back is then not evaluated
         again. An entry uses 42 of its 64 bits, so there is room. If no other scores
         change, the bench must give the same nodes, only faster.
-      - *Save in the quiescence search:* it reads the table but never writes to it. Its
-        entries have depth 0 and must not push out deeper ones, so do this after the
-        first change.
+      - *Save in the quiescence search:* it reads the table but never writes to it.
+      - *What to keep:* a new entry always replaces the old one. Keeping deeper entries
+        in a table with one slot for each key gave -5 Elo (see "Tested and left out").
+        Try a few slots for each key, and replace the least useful one. Test with a
+        table that fills up: a small `Hash`, or longer games.
+- [ ] **Better late move reductions** (`src/search.rs`): the formula, 0.5 + ln(depth) *
+      ln(move number) / 2, was chosen with the hand-written evaluation. Reductions depend
+      on depth, so test at 5+0.05 and then at 20+0.2, one change at a time:
+      - *The formula:* try reducing a little more and a little less. The network judges
+        positions better, so more may now be right.
+      - *Is the position improving?* Reduce more when the evaluation is not better than
+        at our previous move, two plies earlier. The same answer can adjust late move
+        pruning and the futility margins.
+      - *Expected cut nodes:* reduce more where a move is expected to beat beta soon.
+        The search must then pass on which kind of node it expects.
+      - *Captures that lose material:* only quiet moves are reduced now. Reduce these
+        too, but less.
+      - *After a reduced move does well:* search it one ply deeper than normal when it
+        beat alpha by a lot, and one less when only just.
+      - *History:* reducing by the history score gave about -1 Elo at 50 ms per move with
+        the old evaluation. Try again only after continuation history, which knows
+        more about each move.
 - [ ] **Tune the search parameters**, after the neural network, since the margins
       depend on the scale of the evaluation:
       - First test each pruning rule in `src/search.rs` by removing it, one at a time,
