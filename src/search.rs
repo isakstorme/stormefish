@@ -1227,6 +1227,45 @@ mod tests {
     }
 
     #[test]
+    fn pvs_uses_the_correction_and_learns_from_the_raw_evaluation() {
+        let board: Position = "4k3/pppp4/8/8/8/8/PPPP4/4K3 w - - 0 1".parse().unwrap();
+        for correction in [-40, 40] {
+            let mut s = at_depth(1);
+            let raw = s.evaluator.evaluate(&board, 1);
+            let filled = (correction * Corrections::UNIT) as i16;
+            s.corrections.0.iter_mut().for_each(|side| side.fill(filled));
+            let score = s.pvs(&board, 1, -INF, INF, 1, true);
+            assert_eq!(s.evals[1], Some(raw + correction));
+
+            let (side, pawns) = Corrections::index(&board);
+            let mut want = Corrections::new();
+            want.0[side][pawns] = filled;
+            want.learn(&board, score - raw, 1);
+            assert_ne!(want.0[side][pawns], filled);
+            assert_eq!(s.corrections.0[side][pawns], want.0[side][pawns]);
+        }
+    }
+
+    #[test]
+    fn nothing_is_learned_in_check_or_from_captures() {
+        for (fen, in_check) in [
+            // The king has to step aside.
+            ("4k3/pppp4/8/8/8/8/PPPP4/4K2r w - - 0 1", true),
+            // The rook takes a free queen.
+            ("4k3/8/8/3q4/8/8/8/3RK3 w - - 0 1", false),
+        ] {
+            let board: Position = fen.parse().unwrap();
+            assert_eq!(!board.checkers().is_empty(), in_check);
+            let mut s = at_depth(1);
+            let raw = s.evaluator.evaluate(&board, 1);
+            // One ply deep: a check already extends the search by one.
+            let score = s.pvs(&board, !in_check as i32, -INF, INF, 1, true);
+            assert!(score != raw && score.abs() < MATE_BOUND, "{fen} {score} {raw}");
+            assert!(!has_corrections(&s), "{fen}");
+        }
+    }
+
+    #[test]
     fn corrected_evaluations_change_standing_pat_but_are_never_mate_scores() {
         // Nothing to capture, so quiescence returns the evaluation; the second one is
         // as one-sided as it gets.
