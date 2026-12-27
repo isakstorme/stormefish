@@ -8,3 +8,5 @@ noted; Elo is with its 95% interval.
 |---|---|---|---|---|
 | 2026-12-27 | Think longer when the best move changes (`time-management`) | - | +6 (+1 to +10), 8,000 games, undecided | Tested further together with the next |
 | 2026-12-27 | The same, and stop early when one move is clear (`stop-when-clear`) | more than +6 | running: +5 (-1 to +12) after 4,000 games | |
+| 2026-12-27 | Continuation history for ordering quiet moves (`continuation-history`); bench 6.38M to 5.01M nodes | +10 to +30 | not played yet | |
+| 2026-12-27 | Search less when the position is not improving (`improving`); bench 6.38M to 4.11M nodes | +10 to +30 | not played yet | |
