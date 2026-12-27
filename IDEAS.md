@@ -272,7 +272,7 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       - *History:* reducing by the history score gave about -1 Elo at 50 ms per move with
         the old evaluation. Try again only after continuation history, which knows
         more about each move.
-- [ ] **Correction history:** remember how far the static evaluation was from the result of
+- [x] **Correction history:** remember how far the static evaluation was from the result of
       the search, for each pawn structure, and correct the evaluation by it the next time.
       Every pruning rule uses the evaluation, so they all become more reliable. See
       <https://www.chessprogramming.org/Static_Evaluation_Correction_History>.
