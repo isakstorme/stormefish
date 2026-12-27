@@ -50,7 +50,7 @@ The bench command below can confirm that, so build it first.
 - [x] **Tactical test suite:** count how many positions with a known best move are
       solved
 - [x] **Rating ladder:** estimate Elo against Stockfish at several strengths
-- [ ] **Rating on the CCRL scale:** play a few hundred games against each of 4 or 5
+- [x] **Rating on the CCRL scale** (`.github/workflows/rating.yml`): play a few hundred games against each of 4 or 5
       open source engines with a CCRL blitz rating (2 minutes + 1 second) between
       about 2400 and 2900, and compute the rating that fits the results. More
       reliable than Stockfish at limited strength, which `scripts/gauntlet.sh` uses

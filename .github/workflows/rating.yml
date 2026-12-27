@@ -1,0 +1,106 @@
+# Plays Stormefish against the engines in scripts/opponents.txt on GitHub's computers,
+# and estimates its rating on the CCRL blitz scale. For releases; see the README.
+#
+# A pull request that changes these files plays a few fast games, to check that
+# everything still works. Its rating means nothing.
+name: Rating
+run-name: ${{ inputs.version && format('Rating of {0}', inputs.version) || 'Check of the rating workflow' }}
+on:
+  workflow_dispatch:
+    inputs:
+      version: { description: 'Branch, tag or commit to rate', required: true, default: main }
+      games: { description: 'Games against each opponent, up to 1000', required: true, default: '200' }
+      time: { description: Clock in seconds, required: true, default: 10+0.1 }
+  pull_request:
+    paths: [.github/workflows/rating.yml, scripts/opponents.txt, scripts/get_opponent.sh, scripts/rating.py]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rating-${{ github.ref }}
+
+env:
+  # The second values are for a pull request.
+  VERSION: ${{ inputs.version || github.sha }}
+  GAMES: ${{ inputs.games || '10' }}
+  TIME: ${{ inputs.time || '1+0.05' }}
+  PARTS: ${{ inputs.version && '4' || '1' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      opponents: ${{ steps.plan.outputs.opponents }}
+      parts: ${{ steps.plan.outputs.parts }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0, persist-credentials: false }
+      - name: Build the engine and the match tool
+        run: |
+          [[ $GAMES =~ ^[0-9]+$ ]] && (( GAMES > 0 && GAMES <= 1000 )) || { echo "games must be 1 to 1000"; exit 1; }
+          mkdir out
+          commit=$(git rev-parse --verify --quiet "origin/$VERSION^{commit}" || git rev-parse --verify "$VERSION^{commit}")
+          git worktree add --quiet --detach ../engine "$commit"
+          cargo build --release --quiet --bin stormefish --manifest-path ../engine/Cargo.toml
+          cargo build --release --quiet --example match
+          cp ../engine/target/release/stormefish target/release/examples/match openings/lichess.txt out/
+          cp scripts/opponents.txt scripts/get_opponent.sh scripts/rating.py out/
+          {
+              echo "Stormefish $VERSION (${commit:0:7})"
+              echo "$TIME (seconds + seconds per move), 1 thread, on GitHub:"
+              echo
+          } | tee out/header.txt
+      - name: Plan the games
+        id: plan
+        run: |
+          echo "opponents=$(grep -v '^#' scripts/opponents.txt | cut -d' ' -f1 | jq -Rnc '[inputs]')" >> "$GITHUB_OUTPUT"
+          echo "parts=$(jq -nc --argjson n "$PARTS" '[range(1; $n + 1)]')" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with: { name: engines, path: out/, retention-days: 7 }
+
+  play:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      matrix:
+        opponent: ${{ fromJSON(needs.build.outputs.opponents) }}
+        part: ${{ fromJSON(needs.build.outputs.parts) }}
+    env:
+      OPPONENT: ${{ matrix.opponent }}
+      RESULT: ${{ matrix.opponent }}.${{ matrix.part }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: engines }
+      - name: Play
+        run: |
+          chmod +x match stormefish
+          bash get_opponent.sh "$OPPONENT" opponent
+          # Half the threads, so that games do not share a processor core.
+          threads=$(( $(nproc) / 2 > 0 ? $(nproc) / 2 : 1 ))
+          ./match './stormefish;OwnBook=false;Hash=64' './opponent;Hash=64' \
+              "$(( (GAMES + PARTS - 1) / PARTS ))" "$TIME" "$threads" --openings lichess.txt --save "$RESULT.txt"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: result-${{ env.RESULT }}
+          path: ${{ env.RESULT }}.txt
+          retention-days: 30
+
+  total:
+    needs: play
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: engines }
+      - uses: actions/download-artifact@v8
+        with: { pattern: result-*, path: results, merge-multiple: true }
+      - name: Compute the rating
+        run: |
+          python3 rating.py results > rating.txt
+          cat header.txt rating.txt | tee summary.txt >> "$GITHUB_STEP_SUMMARY"
+          cat summary.txt
+      - uses: actions/upload-artifact@v7
+        with: { name: summary, path: summary.txt, retention-days: 90 }
