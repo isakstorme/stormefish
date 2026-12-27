@@ -43,6 +43,21 @@ impl Default for Position {
 }
 
 impl Position {
+    /// No pieces at all, which is only a start for building a position.
+    pub(crate) const EMPTY: Position = Position {
+        pieces: [BitBoard::EMPTY; 6],
+        colors: [BitBoard::EMPTY; 2],
+        squares: [None; 64],
+        side: Color::White,
+        castling: 0,
+        en_passant: None,
+        halfmove_clock: 0,
+        fullmove_number: 1,
+        checkers: BitBoard::EMPTY,
+        pinned: BitBoard::EMPTY,
+        hash: 0,
+    };
+
     pub fn side_to_move(&self) -> Color {
         self.side
     }
@@ -69,6 +84,14 @@ impl Position {
 
     pub fn color_on(&self, sq: Square) -> Option<Color> {
         [Color::White, Color::Black].into_iter().find(|&c| self.colors(c).has(sq))
+    }
+
+    /// The squares where another position has something else.
+    pub(crate) fn changed_squares(&self, other: &Position) -> BitBoard {
+        let changed = |a: &[BitBoard], b: &[BitBoard]| {
+            a.iter().zip(b).fold(BitBoard::EMPTY, |all, (&a, &b)| all | (a ^ b))
+        };
+        changed(&self.pieces, &other.pieces) | changed(&self.colors, &other.colors)
     }
 
     pub fn king(&self, color: Color) -> Square {
@@ -332,19 +355,7 @@ impl FromStr for Position {
         let fields: Vec<&str> = fen.split_whitespace().collect();
         let (&[board, side, castling, en_passant], counters) =
             fields.split_first_chunk().ok_or("a FEN needs at least four fields")?;
-        let mut position = Position {
-            pieces: [BitBoard::EMPTY; 6],
-            colors: [BitBoard::EMPTY; 2],
-            squares: [None; 64],
-            side: Color::White,
-            castling: 0,
-            en_passant: None,
-            halfmove_clock: 0,
-            fullmove_number: 1,
-            checkers: BitBoard::EMPTY,
-            pinned: BitBoard::EMPTY,
-            hash: KEYS.castling[0],
-        };
+        let mut position = Position { hash: KEYS.castling[0], ..Position::EMPTY };
         position.read_board(board)?;
         match side {
             "w" => {}

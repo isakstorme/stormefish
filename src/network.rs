@@ -41,46 +41,49 @@ compile_error!("the network is stored with the lowest byte first");
 // that the sizes are equal.
 static NETWORK: Network = unsafe { std::mem::transmute(*include_bytes!("network.bin")) };
 
-/// The hidden values of a position, and the pieces they belong to.
+/// The hidden values of a position.
 #[derive(Clone)]
 #[repr(align(64))]
 struct Hidden {
     /// As seen by White and by Black.
     values: [Values; 2],
-    pieces: [[BitBoard; 6]; 2],
+    board: Position,
 }
 
 /// The empty board.
-static EMPTY: Hidden =
-    Hidden { values: [NETWORK.biases; 2], pieces: [[BitBoard::EMPTY; 6]; 2] };
+static EMPTY: Hidden = Hidden { values: [NETWORK.biases; 2], board: Position::EMPTY };
 
-/// The weights of a piece on a square, as seen by White and by Black. Each sees its own
+/// The inputs for a piece on a square, as seen by White and by Black. Each sees its own
 /// pieces first, and the board from its own side.
-fn weights(color: Color, piece: Piece, sq: Square) -> [&'static Values; 2] {
+fn inputs(color: Color, piece: Piece, sq: Square) -> [u16; 2] {
     let input = |other_side: bool, sq: usize| 384 * other_side as usize + 64 * piece as usize + sq;
     [
-        &NETWORK.inputs[input(color == Color::Black, sq.index())],
-        &NETWORK.inputs[input(color == Color::White, sq.index() ^ 56)],
+        input(color == Color::Black, sq.index()) as u16,
+        input(color == Color::White, sq.index() ^ 56) as u16,
     ]
 }
 
-/// Pieces that differ between two positions: at most all 32 of each.
+/// Inputs that differ between two positions: at most all 32 of each.
 struct Changes {
-    list: [[&'static Values; 2]; 32],
+    list: [[u16; 2]; 32],
     len: usize,
 }
 
 impl Changes {
-    fn new() -> Changes {
-        Changes { list: [[&NETWORK.biases; 2]; 32], len: 0 }
+    /// The inputs of the pieces that a position has on these squares.
+    fn new(board: &Position, squares: BitBoard) -> Changes {
+        let mut changes = Changes { list: [[0; 2]; 32], len: 0 };
+        for color in [Color::White, Color::Black] {
+            for sq in squares & board.colors(color) {
+                let piece = board.piece_on(sq).expect("the squares match the bitboards");
+                changes.list[changes.len] = inputs(color, piece, sq);
+                changes.len += 1;
+            }
+        }
+        changes
     }
 
-    fn push(&mut self, weights: [&'static Values; 2]) {
-        self.list[self.len] = weights;
-        self.len += 1;
-    }
-
-    fn as_slice(&self) -> &[[&'static Values; 2]] {
+    fn as_slice(&self) -> &[[u16; 2]] {
         &self.list[..self.len]
     }
 }
@@ -99,18 +102,7 @@ impl Evaluator {
     /// The score in centipawns for the side to move. Any `ply` gives the same score, but
     /// it is fastest when the parent of the position was evaluated at `ply - 1`.
     pub fn evaluate(&mut self, board: &Position, ply: usize) -> i32 {
-        let pieces = [Color::White, Color::Black]
-            .map(|color| Piece::ALL.map(|piece| board.colored_pieces(color, piece)));
-        if self.plies[ply].pieces != pieces {
-            let (before, rest) = self.plies.split_at_mut(ply);
-            let parent = before.last().unwrap_or(&EMPTY);
-            // An old position can differ more than an empty board does.
-            let changed: u32 = std::iter::zip(parent.pieces.as_flattened(), pieces.as_flattened())
-                .map(|(&a, &b)| (a ^ b).len() as u32)
-                .sum();
-            let from = if changed > board.occupied().len() as u32 { &EMPTY } else { parent };
-            update(from, pieces, &mut rest[0]);
-        }
+        self.update(board, ply);
         let [white, black] = &self.plies[ply].values;
         let sum = match board.side_to_move() {
             Color::White => output(white, black),
@@ -120,26 +112,35 @@ impl Evaluator {
         let score = (sum / QA + NETWORK.bias as i32) as i64 * SCALE / (QA * QB) as i64;
         score.clamp(-MAX_SCORE, MAX_SCORE) as i32
     }
-}
 
-/// Makes `to` the hidden values of a position with these pieces.
-fn update(from: &Hidden, pieces: [[BitBoard; 6]; 2], to: &mut Hidden) {
-    let (mut added, mut removed) = (Changes::new(), Changes::new());
-    for color in [Color::White, Color::Black] {
-        for piece in Piece::ALL {
-            let old = from.pieces[color as usize][piece as usize];
-            let new = pieces[color as usize][piece as usize];
-            for sq in new & !old {
-                added.push(weights(color, piece, sq));
+    /// Makes the hidden values at `ply` those of this position.
+    fn update(&mut self, board: &Position, ply: usize) {
+        if board.changed_squares(&self.plies[ply].board).is_empty() {
+            return;
+        }
+        // Start from the parent. If it was not evaluated, another position is at its ply,
+        // and its own parent may be closer. If nothing is close, start from nothing.
+        let (before, rest) = self.plies.split_at_mut(ply);
+        let mut from = &EMPTY;
+        let mut changed = board.occupied();
+        for earlier in before.iter().rev().take(2) {
+            let squares = board.changed_squares(&earlier.board);
+            if squares.len() < changed.len() {
+                (from, changed) = (earlier, squares);
             }
-            for sq in old & !new {
-                removed.push(weights(color, piece, sq));
+            // One move changes at most four squares.
+            if changed.len() <= 4 {
+                break;
             }
         }
-    }
-    to.pieces = pieces;
-    for side in 0..2 {
-        change(&from.values[side], added.as_slice(), removed.as_slice(), side, &mut to.values[side]);
+        let added = Changes::new(board, changed);
+        let removed = Changes::new(&from.board, changed);
+        let to = &mut rest[0];
+        to.board = board.clone();
+        for side in 0..2 {
+            let to = &mut to.values[side];
+            change(&from.values[side], added.as_slice(), removed.as_slice(), side, to);
+        }
     }
 }
 
@@ -172,20 +173,22 @@ fast! {
     /// Copies hidden values, with the weights of some pieces added and others removed.
     fn change(
         from: &Values,
-        added: &[[&'static Values; 2]],
-        removed: &[[&'static Values; 2]],
+        added: &[[u16; 2]],
+        removed: &[[u16; 2]],
         side: usize,
         to: &mut Values,
     ) {
         *to = *from;
-        for weights in added {
+        for inputs in added {
+            let weights = &NETWORK.inputs[inputs[side] as usize];
             for i in 0..HIDDEN {
-                to[i] += weights[side][i];
+                to[i] += weights[i];
             }
         }
-        for weights in removed {
+        for inputs in removed {
+            let weights = &NETWORK.inputs[inputs[side] as usize];
             for i in 0..HIDDEN {
-                to[i] -= weights[side][i];
+                to[i] -= weights[i];
             }
         }
     }
