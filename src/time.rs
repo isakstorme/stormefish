@@ -24,10 +24,13 @@ impl Limits {
         let Some((time, inc)) = self.clock else {
             return (None, None);
         };
-        let moves = self.moves_to_go.unwrap_or(30).clamp(1, 30);
+        // Without a time control to reach, plan for fewer moves than a long game has: each
+        // move gets a share of what is left. With 30, much of the clock was never used.
+        let moves = self.moves_to_go.unwrap_or(22).clamp(1, 30);
         // Every future move costs overhead too, so set aside whatever the
         // increment will not pay back. Otherwise lag alone loses fast games.
-        let reserve = self.overhead + self.overhead.saturating_sub(inc) * moves;
+        let slow_moves = self.moves_to_go.unwrap_or(30).clamp(1, 30);
+        let reserve = self.overhead + self.overhead.saturating_sub(inc) * slow_moves;
         let time = time.saturating_sub(reserve).max(Duration::from_millis(1));
         let target = time / moves + inc * 3 / 4;
         // Never plan to spend more than a quarter of the clock on one move,
@@ -76,6 +79,22 @@ mod tests {
         };
         assert!(hard(5_000, 0) <= Duration::from_millis(1));
         assert!(hard(5_000, 1_000) >= Duration::from_millis(500));
+    }
+
+    #[test]
+    fn fifty_slow_moves_do_not_run_out_of_time() {
+        // Every move takes the whole hard limit and all of the lag that was set aside.
+        for (seconds, inc_ms) in [(5.0, 50), (60.0, 0), (60.0, 1000), (180.0, 0), (300.0, 2000)] {
+            let overhead = Duration::from_millis(if seconds < 10.0 { 0 } else { 200 });
+            let inc = Duration::from_millis(inc_ms);
+            let mut left = Duration::from_secs_f64(seconds);
+            for _ in 0..50 {
+                let limits = Limits { clock: Some((left, inc)), overhead, ..Default::default() };
+                let used = limits.budget().1.unwrap() + overhead;
+                assert!(used < left, "{seconds}+{inc_ms}: {used:?} of {left:?}");
+                left = left - used + inc;
+            }
+        }
     }
 
     #[test]
