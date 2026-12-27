@@ -43,8 +43,13 @@ impl Network {
         Some(Network { hidden, values })
     }
 
-    /// The score in centipawns for the side to move.
+    /// The score for the side to move, on the scale of the training.
     fn score(&self, board: &ChessBoard) -> i32 {
+        self.scaled_score(board, SCALE)
+    }
+
+    /// The score for the side to move, if the engine has this `SCALE`.
+    fn scaled_score(&self, board: &ChessBoard, scale: i32) -> i32 {
         let (inputs, rest) = self.values.split_at(768 * self.hidden);
         let (biases, rest) = rest.split_at(self.hidden);
         let (weights, bias) = rest.split_at(2 * self.hidden);
@@ -64,7 +69,7 @@ impl Network {
             value * value * weight as i64
         }).sum();
         let output = sum / QA as i64 + bias[0] as i64;
-        (output * SCALE as i64 / (QA as i64 * QB as i64)) as i32
+        (output * scale as i64 / (QA as i64 * QB as i64)) as i32
     }
 }
 
@@ -107,12 +112,13 @@ pub fn evaluate(folder: &str, networks: &[&str]) -> io::Result<()> {
     Ok(())
 }
 
-/// Prints the scores that the test `known_scores` in the engine's src/network.rs expects.
-pub fn scores(file: &str) -> io::Result<()> {
+/// Prints the scores that the test `known_scores` in the engine's src/network.rs expects, if its
+/// `SCALE` is this one.
+pub fn scores(file: &str, scale: i32) -> io::Result<()> {
     let network = Network::read(file)?;
-    println!("Scores of {file} ({} hidden neurons):", network.hidden);
+    println!("Scores of {file} ({} hidden neurons), scale {scale}:", network.hidden);
     for fen in KNOWN {
-        println!("            (\"{fen}\", {}),", network.score(&format!("{fen} | 0 | 0.5").parse().unwrap()));
+        println!("            (\"{fen}\", {}),", network.scaled_score(&format!("{fen} | 0 | 0.5").parse().unwrap(), scale));
     }
     Ok(())
 }
