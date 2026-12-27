@@ -119,6 +119,20 @@ The challenges it sends are set under `matchmaking:` in `lichess/config.yml`.
 Lichess allows a bot 100 games a day against other bots, so lichess-bot warns
 about this at startup.
 
+## Which test to run
+
+| Change | Tests |
+| --- | --- |
+| Documentation, scripts, bot settings | `cargo test --release` |
+| Code that should not change how it plays | `cargo test --release`, and `bench` must count the same nodes as before |
+| Speed, with the same moves | The same, and compare the speed in `bench` |
+| Anything that changes how it plays, even one number | `cargo test --release`, `scripts/cloud_test.sh --quick`, then `scripts/cloud_test.sh` |
+| A release | Also the rating on the CCRL scale |
+
+`cargo test` checks that the code is correct, and the others are explained below.
+[OVERVIEW.md](OVERVIEW.md#tests) lists every test. A quick test that is unclear does not
+rule out a small gain: the full test decides.
+
 ## Measuring strength
 
 `examples/match.rs` plays two UCI engines against each other from random openings:

@@ -329,6 +329,14 @@ to play another round. SPRT is only checked between rounds, so a match can play 
 more games than needed. A pull request that changes the workflow plays 40 fast games of
 the engine against itself, to check that it still works.
 
+### `.github/workflows/rating.yml`: rating on the CCRL scale
+
+Builds one version and plays it against the engines in `scripts/opponents.txt`, in four
+jobs for each. `scripts/get_opponent.sh` downloads an engine and stops if its checksum is
+wrong. `scripts/rating.py` finds the rating at which the expected score against all
+opponents equals the real one, with a 95% interval for the luck in the games. A pull
+request that changes these files plays 10 fast games against each engine.
+
 ### `scripts/update_book.sh`
 
 Rebuilds the book from a PGN file, or downloads the games from Lichess first. It
@@ -364,26 +372,59 @@ Three things exist locally but are not in git: `lichess.token` (secret),
 
 ## Tests
 
-`cargo test --release` runs the unit tests, which sit at the bottom of each file:
+There are two kinds: tests of whether the code is correct, which pass or fail, and
+matches that measure whether the engine is stronger. The table under "Which test to run"
+in [README.md](README.md) tells when to use which.
 
-- `search.rs`: finding mates (also with four threads), positions without legal
-  moves, exchange evaluation, repetition, time budgets, and packing of table
-  entries
-- `eval.rs`: dangers to a king, symmetry between colours (every puzzle position scores the same
-  with colours swapped), passed and doubled pawns, and insufficient material
-- `book.rs`: move picking, position keys, and that every move in the book is legal
+### Is the code correct?
+
+`cargo test --release` runs all of these in about ten seconds. The unit tests sit at the
+bottom of each file:
+
+| File | What is checked |
+| --- | --- |
+| `src/types.rs` | Moves survive being written and read |
+| `src/bitboard.rs` | Going through the squares of a set |
+| `src/attacks.rs` | The magic bitboards give the same attacks as walking square by square, and the lines between squares |
+| `src/position.rs` | Castling, en passant and promotion, equal hashes for equal positions, null moves, and refusing invalid FEN |
+| `src/movegen.rs` | Legal moves in tricky positions, and whether a game is won or drawn |
+| `src/san.rs` | Reading and writing moves like Nf3 |
+| `src/search.rs` | Finding mates (also with four threads), positions without legal moves, exchange evaluation, and repetition |
+| `src/network.rs` | The score equals that of a slow and simple calculation, in every puzzle position and after every legal move from it. Some scores computed by a separate program. The weights are small enough for the short numbers used |
+| `src/eval.rs` | The hand-written evaluation: symmetry between colours, dangers to a king, passed and doubled pawns, and insufficient material |
+| `src/time.rs` | Never planning more time than is left, and keeping some back for lag |
+| `src/tt.rs` | Packing of table entries |
+| `src/book.rs` | Move picking, position keys, and that every move in the book is legal |
+| `src/bench.rs` | The node count is the same twice in a row |
+| `examples/match.rs` | Reading time controls and openings, and adding up the parts of a match |
+| `examples/openings.rs` | Reading moves from a PGN |
+| `examples/selfplay.rs` | A game can be repeated exactly, and a saved position is read back unchanged |
 
 The `tests/` folder holds tests that use the whole program:
 
 - `uci.rs` starts the engine binary and talks UCI to it like lichess-bot does: the
   handshake and options, legal moves through a game, the book being used only
-  when playing, mate in one, `stop` after `go infinite`, and the null move
+  when playing, mate in one, `stop` after `go infinite`, `bench`, and the null move
   `0000` when there is no legal move
 - `movegen.rs` checks our own move generator: the known perft counts of six
   positions, and over 100,000 positions from random games against cozy-chess,
   with the moves played compared in Nf3 notation too
-- `puzzles.rs` checks that every puzzle solution in `puzzles/lichess.csv` is legal
+- `puzzles.rs` checks that every puzzle solution in `puzzles/lichess.csv` is legal. It
+  does not solve them
 
-Strength is measured outside `cargo test`, because it takes minutes and the
-result is a statistic rather than pass or fail: see `match.rs`, `gauntlet.sh`
-and `test_change.sh` above.
+The trainer has its own tests: run `cargo test --release` in `training/trainer/`.
+
+When a pull request changes the match or rating workflow, GitHub also plays a few fast
+games, to check that the workflow still works.
+
+### Is it stronger?
+
+This takes minutes to hours, and the result is a statistic:
+
+| Test | Opponent | Where |
+| --- | --- | --- |
+| `scripts/cloud_test.sh` | Another version, normally `main` | GitHub |
+| `scripts/test_change.sh` | The same | This computer |
+| `.github/workflows/rating.yml` | Five engines with a CCRL rating | GitHub |
+| `scripts/gauntlet.sh` | Stockfish at limited strength | This computer |
+| `examples/puzzles.rs` | None: counts solved puzzles, only a side check | This computer |
