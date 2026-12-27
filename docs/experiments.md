@@ -23,4 +23,4 @@ new network wins:
 | 2026-12-27 | The same, and stop early when one move is clear (`stop-when-clear`) | more than +6 | +6 (+1 to +10), 8,000 games, undecided (LLR 1.07) | Stopped: probably a small gain, kept on its branch |
 | 2026-12-27 | Continuation history for ordering quiet moves (`continuation-history`); bench 6.38M to 5.01M nodes | +10 to +30 | +5 (+1 to +9), 12,096 games, undecided (LLR -0.09) | Stopped: tested again with the next |
 | 2026-12-27 | Search less when the position is not improving (`improving`); bench 6.38M to 4.11M nodes | +10 to +30 | not played yet | |
-| 2026-12-27 | Both time management changes and continuation history (`history-and-time`): each measured a small gain above zero | +5 to +15 | running, new games | |
+| 2026-12-27 | Both time management changes and continuation history (`history-and-time`): each measured a small gain above zero | +5 to +15 | **+17 (+11 to +23)**, 4,032 games, won (LLR 7.30) | Merged |
