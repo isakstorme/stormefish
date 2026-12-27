@@ -198,6 +198,13 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       **6% slower** here: 4% fewer instructions, but 33% more wrongly predicted branches,
       partly in `pick` in `src/search.rs`. The script is on the branch `pgo-build`. Worth
       trying again on another processor, or after `pick` works without branches.
+- [ ] **Use more of the clock with an increment:** on 2026-12-27 the bot ended three
+      games of 300+2 with 160 to 229 seconds left, and its clock grew late in the game.
+      In [LtJwEz3H](https://lichess.org/LtJwEz3H) it missed 16. Bxh6 after 6 seconds
+      (Stockfish: +2.7 against +1.5), and needed about 36 seconds with 2 threads to
+      settle on it. Try a larger share of the clock for each move in
+      `Limits::budget`, such as 1/22 instead of 1/30. The quick test cannot measure
+      this: play the full test.
 - [ ] **Low clock without increment:** with the bot's 200 ms `Move Overhead`, the
       engine gets only about 1 ms per move below roughly 6 seconds. Find a better
       balance between strength and losing on time. Test with a clock
