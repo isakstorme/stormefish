@@ -172,7 +172,7 @@ about this at startup.
 | A release | `scripts/cloud_test.sh --time 20+0.2 --base <last version>`, such as `--base v4`, and the rating on the CCRL scale |
 
 `cargo test` checks that the code is correct, and the others are explained below.
-[OVERVIEW.md](OVERVIEW.md#tests) lists every test. A quick test that is unclear does not
+[docs/tools.md](docs/tools.md#tests) lists every test. A quick test that is unclear does not
 rule out a small gain: the full test decides. The quick test uses a fixed time per move,
 so it says nothing about time management.
 
