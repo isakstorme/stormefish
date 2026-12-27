@@ -127,11 +127,18 @@ about this at startup.
 | Code that should not change how it plays | `cargo test --release`, and `bench` must count the same nodes as before |
 | Speed, with the same moves | The same, and compare the speed in `bench` |
 | Anything that changes how it plays, even one number | `cargo test --release`, `scripts/cloud_test.sh --quick`, then `scripts/cloud_test.sh` |
-| A release | Also the rating on the CCRL scale |
+| Time management, a larger network, and pruning or reductions that depend on depth | The same, and then `scripts/cloud_test.sh --time 20+0.2` |
+| A release | `scripts/cloud_test.sh --time 20+0.2 --base <last version>`, such as `--base v4`, and the rating on the CCRL scale |
 
 `cargo test` checks that the code is correct, and the others are explained below.
 [OVERVIEW.md](OVERVIEW.md#tests) lists every test. A quick test that is unclear does not
-rule out a small gain: the full test decides.
+rule out a small gain: the full test decides. The quick test uses a fixed time per move,
+so it says nothing about time management.
+
+Longer games matter for changes that work differently at greater depth: at 5+0.05 the
+engine searches about 12 moves deep, and on Lichess more than 20. They take four times as
+long, so run them only after the full test has passed. A larger network is slower, which
+hurts most in short games, so test it at 20+0.2 also when the full test is unclear.
 
 ## Measuring strength
 
