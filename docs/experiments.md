@@ -12,10 +12,7 @@ new network wins:
 
 1. Play `main-candidate` against `v4` at 20+0.2 with `--sprt 0 5`; it must win.
 2. Set the version to 4.1.0, and play the rating match against other engines.
-3. Split `OVERVIEW.md`: how the engine thinks stays there, with the reasons, a diagram and
-   one position followed through the search; scripts, matches, tests and the bot move to
-   `docs/tools.md`. Cut the old hand-written evaluation to a few lines.
-4. Record both results, and open a pull request to `main`. The user merges, and then
+3. Record both results, and open a pull request to `main`. The user merges, and then
    the tag `v4.1` is made.
 
 ## Results

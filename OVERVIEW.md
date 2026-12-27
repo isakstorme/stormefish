@@ -1,7 +1,8 @@
 # Code overview
 
-What each file does, and which algorithms and techniques it uses. For setup and
-everyday commands, see [README.md](README.md).
+How Stormefish thinks: which techniques it uses, why, and in which file. For setup and
+everyday commands, see [README.md](README.md). The scripts, tests and matches are
+described in [docs/tools.md](docs/tools.md).
 
 ## How a move is made
 
@@ -15,10 +16,48 @@ everyday commands, see [README.md](README.md).
    positions with a neural network (`src/network.rs`).
 5. The best move is printed as `bestmove`.
 
+```mermaid
+flowchart TD
+    go["go: a position and a clock"] --> book{"In the opening book?"}
+    book -- yes --> play["bestmove"]
+    book -- no --> deepen["Search one move deeper than before"]
+    deepen --> order["Order the moves, best guess first"]
+    order --> look["Search each move: skip or shorten the unlikely ones"]
+    look --> quiet["At the end of a line: play out the captures"]
+    quiet --> net["Score the position with the network"]
+    net --> time{"Time left, and is it worth it?"}
+    time -- yes --> deepen
+    time -- no --> play
+    table[("Transposition table")] <--> look
+```
+
 The board (`src/position.rs`) and the legal move generator (`src/movegen.rs`) use
 bitboards: 64-bit integers with one bit per square. The engine needs no other
 libraries; [cozy-chess](https://crates.io/crates/cozy-chess) is only used to test
 them.
+
+## One position, step by step
+
+After 1.e4 e5 2.Bc4 Nc6 3.Qf3, White threatens mate with Qxf7. This is what Stormefish
+prints for Black, without the opening book (some depths left out):
+
+| Depth | Score | Positions | Time | Expected line |
+| ---: | ---: | ---: | ---: | --- |
+| 1 | +0.73 | 73 | 0 ms | Nf6 |
+| 4 | +0.49 | 1,119 | 1 ms | Nf6 Qb3 d5 exd5 |
+| 8 | +0.49 | 10,503 | 20 ms | Nf6 Ne2 Na5 Bd3 c6 c4 d6 Nbc3 |
+| 11 | +0.47 | 35,413 | 47 ms | Nf6 Ne2 Na5 Bd3 c6 c4 d5 cxd5 cxd5 exd5 Qxd5 |
+| 14 | +0.56 | 223,678 | 170 ms | Nf6 Ne2 Na5 Bd3 d5 Nbc3 d4 Nd5 Nxd5 exd5 c6 dxc6 Nxc6 O-O |
+
+- **Iterative deepening:** it searches depth 1, then 2, and so on. Each round is quick
+  compared with the next, and tells it which move to try first in that one.
+- **Alpha-beta:** once 3...Nf6 is known to be good, a move like 3...a6 needs very little
+  work. The first answer that refutes it, 4.Qxf7 mate, is enough. The other answers are
+  never looked at.
+- **Few positions:** with about 30 moves in each position, all lines of 14 moves would be
+  far more than a trillion times as many. Nearly all are skipped or cut short.
+- **Time:** the best move is the same in every round. On a clock, that tells the engine
+  that it can stop early.
 
 ## Engine
 
@@ -45,18 +84,21 @@ the helpers stop when it is done. In tests, 4 threads beat 1 thread by about
 
 **Looking deeper or shallower**
 
-| Technique | Condition |
-| --- | --- |
-| Check extension | One ply deeper when in check. |
-| Internal iterative reduction | One ply shallower at depth 5+ when the table has no move to try first. |
-| Razoring | Depth 1 and 2: if the evaluation is 250 centipawns per ply or more below alpha, only search captures, and stop if they do not help. |
-| Reverse futility pruning | Depth 6 or less: stop if the evaluation beats beta by 80 centipawns per ply, or 60 when improving. |
-| Null move pruning | Depth 3+: if passing the turn still beats beta, stop. The reduction is 3 + depth/4. Not used when the side to move has only pawns and king, because of zugzwang. |
-| Late move pruning | Depth 4 or less: skip quiet moves once more than 4 + 2·depth² have been tried, or half as many when not improving. |
-| Futility pruning | Depth 5 or less: skip quiet moves when the evaluation is at least 100 + 100·depth centipawns below alpha. |
-| Late move reductions | Depth 3+: quiet moves from the fourth onwards are searched shallower, by an amount that grows with ln(depth)·ln(move number), and by one ply more when not improving. |
-| Delta pruning | Quiescence only: skip captures that cannot reach alpha even with a 200 centipawn margin. |
-| SEE pruning | Depth 6 or less: skip moves that lose more than 60 centipawns per ply (quiet moves) or 100 (captures) by static exchange. In quiescence: skip every capture that loses material. |
+A full search of every move is far too slow. These rules spend the time where it matters.
+Those that skip something can miss a good move, so a change to them has to win a match.
+
+| Technique | Condition | Why |
+| --- | --- | --- |
+| Check extension | One ply deeper when in check. | There are few answers to a check, and stopping there would hide what it leads to. |
+| Internal iterative reduction | One ply shallower at depth 5+ when the table has no move to try first. | Without a good first move the search is slow. A shallower search finds one for the next round. |
+| Razoring | Depth 1 and 2: if the evaluation is 250 centipawns per ply or more below alpha, only search captures, and stop if they do not help. | So far behind, only winning material could help. |
+| Reverse futility pruning | Depth 6 or less: stop if the evaluation beats beta by 80 centipawns per ply, or 60 when improving. | So far ahead, the opponent would have avoided the position. |
+| Null move pruning | Depth 3+: if passing the turn still beats beta, stop. The reduction is 3 + depth/4. Not used when the side to move has only pawns and king. | If even doing nothing is good enough, a real move is too. In pawn endings that can be false: sometimes every move makes things worse (zugzwang). |
+| Late move pruning | Depth 4 or less: skip quiet moves once more than 4 + 2·depth² have been tried, or half as many when not improving. | Moves are ordered best first, so the last ones are rarely good. |
+| Futility pruning | Depth 5 or less: skip quiet moves when the evaluation is at least 100 + 100·depth centipawns below alpha. | A quiet move seldom gains that much in a few plies. |
+| Late move reductions | Depth 3+: quiet moves from the fourth onwards are searched shallower, by an amount that grows with ln(depth)·ln(move number), and by one ply more when not improving. | Later moves are less likely to be best. The logarithms make the reduction grow quickly at first and then slowly. A move that does better than expected is searched again at full depth, so little is lost. |
+| Delta pruning | Quiescence only: skip captures that cannot reach alpha even with a 200 centipawn margin. | Taking a pawn does not help a side that is a queen behind. |
+| SEE pruning | Depth 6 or less: skip moves that lose more than 60 centipawns per ply (quiet moves) or 100 (captures) by static exchange. In quiescence: skip every capture that loses material. | Giving away material is rarely good. Deeper searches still look for real sacrifices. |
 
 A position is improving when the side to move is not in check and its evaluation
 is higher than at its previous turn, two plies earlier. If it was in check then,
@@ -129,65 +171,20 @@ those of the parent position, and adds and subtracts the weights of what changed
 processors with AVX2, found when the program runs, it uses a version of the same code
 that handles 16 numbers at a time.
 
-It beat the hand-written evaluation below by 322 Elo at 5+0.05, and is also faster.
+It beat the hand-written evaluation by 322 Elo at 5+0.05, and is also faster.
 Tests check that the scores are the same as those of a slow and simple calculation.
 
-### `src/eval.rs`: the evaluation before the network
+### `src/eval.rs`: what is left of the hand-written evaluation
 
-The search now only uses its piece values, for exchanges and move ordering, and the
-insufficient material check. `examples/match.rs` still uses `evaluate`, to choose
-balanced openings.
+Before the network, positions were scored with rules written by hand: material, pawn
+structure, mobility and king safety. The search still uses the piece values from it, for
+exchanges and move ordering, and the check for insufficient material. `examples/match.rs`
+uses the whole evaluation to choose balanced openings.
 
-It scores a position in centipawns from the side to move's point of view. Every
-term has a middlegame and an endgame value, blended by how much material is left
-(**tapered evaluation**), so for example a passed pawn matters more as pieces
-come off.
-
-| Term | What it rewards or punishes |
-| --- | --- |
-| Material and piece-square tables | Each piece's value depends on its square. The numbers are the published PeSTO values, combined at compile time by a `const fn`. |
-| Bishop pair | 25 (middlegame) to 45 (endgame) centipawns. |
-| Passed pawns | A pawn with no enemy pawn ahead of it on its own or the adjacent files. The bonus grows with its rank, up to 60/120 on the seventh. Halved when the square in front is occupied. In the endgame it also counts how close each king is to the square in front: the enemy king far away is good, our own king close is good. |
-| Isolated pawns | No friendly pawn on the adjacent files: −8/−12. |
-| Doubled pawns | −8/−20 for each extra pawn on a file. |
-| Mobility | For knights, bishops, rooks and queens: the number of squares they can move to that are not attacked by enemy pawns, compared with a typical number. |
-| Rooks on open files | +30/+10 on a file with no pawns, +12/+8 on a file without own pawns. |
-| King safety | Counts attacks by knights, bishops, rooks and queens on the squares around the enemy king, weighted by piece. Only counted with two or more attackers and our queen on the board, and only in the middlegame. A table turns the total into a bonus that grows faster than linearly, up to 500 centipawns. |
-| King danger | Penalties for the king's own side: files without pawns on and next to the king's file while the enemy has a rook or queen, enemy pawns close in front of it (less when blocked by ours), squares next to it that are attacked but not defended or attacked twice, and squares from which an enemy piece can safely give check. |
-| Tempo | +10/+5 for the side to move. |
-
-The king danger weights were fitted to Stockfish's
-evaluations of 223,000 quiet positions from Lichess games. Fitting to the results of
-the games made them too large, and lost matches. The other values were chosen by hand
-and checked with matches: the extra terms beat the plain tables by about 140 Elo at 100 ms per
-move, while halving king safety or raising passed pawns or mobility by half
-made no significant difference. A test checks that every puzzle position scores
-the same with colours swapped.
-
-**How the king danger weights were found.** They were fitted by a program, not by
-hand:
-
-1. *Positions:* 223,000 from the first 400 MB of the Lichess database for November
-   2026, from games between players rated 1800 or more, without bullet games and
-   losses on time. Every third position after the first 14 plies was used, if it was
-   quiet (not in check, no capture or promotion just before or after) and the file
-   had a Stockfish evaluation for it.
-2. *Counts:* for each king, how often each danger occurs, White minus Black. Of 26
-   candidates, 11 were kept.
-3. *Fit:* the rest of the evaluation stayed fixed. The weights, a middlegame and an
-   endgame value for each danger, were adjusted by gradient descent (Adam, 600
-   steps) until the evaluation gave winning chances as close as possible to
-   Stockfish's. Both scores are turned into chances with a logistic curve, and the
-   error is the cross-entropy.
-4. *Check:* a tenth of the games was kept out of the fit, and the error fell there
-   too. The weights were then rounded, and very small ones set to zero.
-5. *Matches:* several versions played `main`, and the best was kept. A better fit
-   alone proves little: weights fitted to the results of human games lost matches.
-
-The fitting program was an experiment and is not in the repository. `IDEAS.md` has
-the plan for a proper one that tunes all weights.
-
-The file also holds the insufficient material check.
+The piece values and square tables are the published PeSTO values. The king danger
+weights were fitted to Stockfish's evaluations of 223,000 positions from Lichess games.
+[The overview of version 4](https://github.com/isakstorme/stormefish/blob/v4/OVERVIEW.md)
+describes every term, and how the weights were found.
 
 ### `src/book.rs`: opening book
 
@@ -198,14 +195,6 @@ The file also holds the insufficient material check.
   matches.
 - Picks by **weighted random choice**: a move played twice as often is picked
   twice as often.
-
-### `src/bench.rs`: benchmark
-
-Searches 20 fixed positions (openings, middlegames and endgames) to a fixed depth
-with one thread and a 16 MB table, cleared between positions, and prints the
-total nodes and the speed. Nothing depends on time or chance, so the node count
-is a fingerprint of the search. Changing the positions, depth or table size makes
-it incomparable with earlier versions.
 
 ### `src/types.rs`, `bitboard.rs`, `attacks.rs`, `position.rs`, `movegen.rs`: board and move generation
 
@@ -229,17 +218,6 @@ it incomparable with earlier versions.
 
 Reads and writes moves like Nf3, for PGN files and the browser board.
 
-### `src/perft.rs`: move generator test
-
-Counts all positions a number of moves ahead. `stormefish perft <depth> [fen]`
-prints the count after each first move, the total and the speed. The last move is
-counted without being played.
-
-### `examples/compare_movegen.rs`: speed against cozy-chess
-
-Runs the same perft with both generators in turns and prints their speeds, with
-the last move only counted and with it played too.
-
 ### `src/uci.rs`: UCI interface
 
 - Reads commands from standard input: `uci`, `isready`, `ucinewgame`,
@@ -256,209 +234,3 @@ the last move only counted and with it played too.
 Exposes `book`, `eval`, `search`, `time` and `uci` so the binaries and examples
 can share them. `src/main.rs` is the engine program: it calls `uci::run`, or
 `bench::run` or `perft::run` when started as `stormefish bench` or `perft`.
-
-## Tools
-
-### `src/bin/bookgen.rs`: book builder
-
-Reads a PGN file and counts how often the chosen player played each move in each
-position. Only the player's own moves count. By default it covers the first 24
-plies (12 moves per side) and leaves out moves played fewer than 3 times. Games
-from other variants, custom starting positions and ultrabullet are skipped.
-Results and engine evaluations are not considered.
-
-### `examples/match.rs`: strength test
-
-Plays two UCI engines against each other. Openings come from a file (`--openings`),
-in random order, or are eight random plies, with lopsided positions rejected. Each is
-played twice with colours swapped for fairness. The time is a clock with an increment or a fixed time per move; an engine
-whose clock runs out loses, and those games are counted. Games run in parallel threads. It reports the score, the Elo difference
-and a 95% confidence interval.
-
-With `--sprt <elo0> <elo1>` it runs a sequential probability ratio test (SPRT)
-of "A is elo0 Elo stronger" against "elo1 Elo stronger", at 5% risk of each
-error, and stops when one is accepted. The log-likelihood ratio uses the
-normalized GSPRT approximation that fishtest uses, with each pair of games on
-one opening as a sample (pentanomial). It prints progress every 100 games on
-stderr, and the verdict with the number of games it took.
-
-### `examples/openings.rs`: openings for matches
-
-Made `openings/lichess.txt` from the start of a month of the Lichess database: the
-first 8 to 12 moves of each side in games between players rated 2200 or more,
-without bullet and without duplicates, kept when Stockfish scores them within half a
-pawn of equal.
-
-### `examples/selfplay.rs`: training data
-Stormefish plays fast games against itself, to train a neural network on. Each game
-starts with part of an opening from `openings/lichess.txt` and four random moves,
-and is skipped if one side is then more than 3 pawns ahead. Every move gets a fixed
-number of nodes (5,000), so the games are the same on any computer, and one game
-uses one thread. A game ends by the rules, when one side is 10 pawns ahead for 6
-plies in a row, or as a draw when the score stays level for 12 plies late in the
-game.
-
-It saves the positions where the side to move is not in check and the best move is
-not a capture or promotion, with the score of the search and the result of the
-game: 32 bytes each. `check` looks for errors in a file and compares scores with
-results, and `text` prints it in a format that the trainer
-[bullet](https://github.com/jw1912/bullet) (MIT) reads.
-
-### `examples/play.rs` and `examples/play.html`: play in the browser
-
-`play.rs` is a small HTTP server built on the standard library, reachable only
-from this computer. It keeps no game state: the page sends the full move list with
-every request, and the server replays it. `play.html` is the board, in plain
-HTML, CSS and JavaScript, with take back and PGN copy.
-
-### `examples/puzzles.rs` and `scripts/sample_puzzles.py`: tactics test
-
-`puzzles.rs` runs the engine on the Lichess puzzles in `puzzles/lichess.csv` and
-reports how many it solves, by rating and by theme, with links to the missed
-ones. A puzzle counts as solved when the engine finds every move of the
-solution; a different mate also counts. `sample_puzzles.py` made that file: a
-fixed sample of 1,000 puzzles from the Lichess puzzle database, spread evenly
-over difficulty.
-
-### `scripts/gauntlet.sh`: rating estimate
-
-Runs `match.rs` against Stockfish at several `UCI_Elo` levels (default 2000,
-2400 and 2800), prints a table with the score and performance rating at each
-level, and the overall performance: the rating at which the expected score
-against these opponents equals the actual score. With `--record` it appends the
-table to `docs/strength.md`, with the date and commit, to follow strength over
-time. Ratings are only comparable between runs with the same settings.
-
-### `scripts/test_change.sh`: is a change better?
-
-Builds the working tree and the engine on `--base` (default `main`), and plays
-them against each other from `openings/lichess.txt` with `match.rs` and SPRT, by default `0 10` with a
-`5+0.05` clock. `--quick` asks for 30 Elo at 50 ms per move, to find big gains fast. It stops when the result is clear and prints a summary for the commit
-message. It refuses to run when `src/`, the book and the Cargo files are unchanged
-from the base. Builds and logs go in `target/test-change/`, so the
-`target/release` engine that a running bot uses is left alone.
-
-### `scripts/cloud_test.sh`: the same on GitHub
-
-Starts `.github/workflows/match.yml`, which builds both engines once and plays rounds
-of 18 jobs (`match-round.yml`). Each job saves its result with `match.rs --save`;
-`scripts/cloud_round.sh` adds up all results with `match.rs total`, and decides whether
-to play another round. SPRT is only checked between rounds, so a match can play some
-more games than needed. A pull request that changes the workflow plays 40 fast games of
-the engine against itself, to check that it still works.
-
-### `scripts/cloud_hours.sh`: how much was used
-
-Adds up the running time of all matches on GitHub in one day, since the agents may use at
-most 100 computer hours a day (see `CLAUDE.md`).
-
-### `.github/workflows/test.yml`: tests on GitHub
-
-Runs `cargo test` and the bench for every pull request, and for every push to `main` and
-`main-candidate`. `main` only accepts a pull request that passed.
-
-### `.github/workflows/rating.yml`: rating on the CCRL scale
-
-Builds one version and plays it against the engines in `scripts/opponents.txt`, in three
-jobs for each. `scripts/get_opponent.sh` downloads an engine and stops if its checksum is
-wrong. `scripts/rating.py` finds the rating at which the expected score against all
-opponents equals the real one, with a 95% interval for the luck in the games. A pull
-request that changes these files plays 10 fast games against each engine.
-
-### `scripts/update_book.sh`
-
-Rebuilds the book from a PGN file, or downloads the games from Lichess first. It
-writes to a temporary file, so a failed run does not damage the existing book.
-
-### `scripts/setup.sh`
-
-Prepares a fresh clone for Lichess: checks the required tools, builds the engine
-and installs a fixed, tested version of lichess-bot. It does not need a token and
-is safe to run again.
-
-### `scripts/run_bot.sh`
-
-Asks for and checks the Lichess token on the first run, builds the engine, copies
-the configuration into `lichess-bot/` and starts the bot. A bot that is already running
-finishes its game first. While the bot runs, the computer does not go to sleep by itself.
-`scripts/run_bot_matchmaking.sh` does the same, and also challenges other bots.
-
-## Data and configuration
-
-| File | Contents |
-| --- | --- |
-| `book/stormeman.book` | The generated opening book, one position per line with moves and game counts. Do not edit it by hand. |
-| `openings/lichess.txt` | 4,000 realistic openings for test matches, as UCI moves. Made by `examples/openings.rs`. |
-| `lichess/config.yml` | Bot settings: engine options, accepted challenges, time controls and greetings. |
-| `Cargo.toml` | Package details, the single dependency (cozy-chess, only for tests) and release optimisations (link-time optimisation, one codegen unit). |
-| `Cargo.lock` | Exact dependency versions. |
-| `.gitignore` | Keeps build output, downloaded games, tokens and the `lichess-bot/` checkout out of git. |
-| `README.md` | Setup and usage. |
-| `CLAUDE.md` | Commands and rules for Claude Code. |
-| `.claude/agents/` | The roles of the agents that improve the engine: planner, coder and reviewer. |
-| `.claude/settings.json` | Commands that Claude Code may not run, such as merging into `main`. |
-| `docs/experiments.md` | Every change the agents tried, with a forecast and the result. |
-| `docs/strength.md` | Measured ratings of each version. |
-| `LICENSE` | MIT licence. |
-
-Three things exist locally but are not in git: `lichess.token` (secret),
-`data/` (downloaded games) and `lichess-bot/` (the bridge to Lichess).
-
-## Tests
-
-There are two kinds: tests of whether the code is correct, which pass or fail, and
-matches that measure whether the engine is stronger. The table under "Which test to run"
-in [README.md](README.md) tells when to use which.
-
-### Is the code correct?
-
-`cargo test --release` runs all of these in about ten seconds. The unit tests sit at the
-bottom of each file:
-
-| File | What is checked |
-| --- | --- |
-| `src/types.rs` | Moves survive being written and read |
-| `src/bitboard.rs` | Going through the squares of a set |
-| `src/attacks.rs` | The magic bitboards give the same attacks as walking square by square, and the lines between squares |
-| `src/position.rs` | Castling, en passant and promotion, equal hashes for equal positions, null moves, and refusing invalid FEN |
-| `src/movegen.rs` | Legal moves in tricky positions, and whether a game is won or drawn |
-| `src/san.rs` | Reading and writing moves like Nf3 |
-| `src/search.rs` | Finding mates (also with four threads), positions without legal moves, exchange evaluation, repetition, and the scores of continuation history |
-| `src/network.rs` | The score equals that of a slow and simple calculation, in every puzzle position and after every legal move from it. Some scores computed by a separate program. The weights are small enough for the short numbers used |
-| `src/eval.rs` | The hand-written evaluation: symmetry between colours, dangers to a king, passed and doubled pawns, and insufficient material |
-| `src/time.rs` | Never planning more time than is left, keeping some back for lag, and less time for a clear move |
-| `src/tt.rs` | Packing of table entries |
-| `src/book.rs` | Move picking, position keys, and that every move in the book is legal |
-| `src/bench.rs` | The node count is the same twice in a row |
-| `examples/match.rs` | Reading time controls and openings, and adding up the parts of a match |
-| `examples/openings.rs` | Reading moves from a PGN |
-| `examples/selfplay.rs` | A game can be repeated exactly, and a saved position is read back unchanged |
-
-The `tests/` folder holds tests that use the whole program:
-
-- `uci.rs` starts the engine binary and talks UCI to it like lichess-bot does: the
-  handshake and options, legal moves through a game, the book being used only
-  when playing, mate in one, `stop` after `go infinite`, `bench`, and the null move
-  `0000` when there is no legal move
-- `movegen.rs` checks our own move generator: the known perft counts of six
-  positions, and over 100,000 positions from random games against cozy-chess,
-  with the moves played compared in Nf3 notation too
-- `puzzles.rs` checks that every puzzle solution in `puzzles/lichess.csv` is legal. It
-  does not solve them
-
-The trainer has its own tests: run `cargo test --release` in `training/trainer/`.
-
-When a pull request changes the match or rating workflow, GitHub also plays a few fast
-games, to check that the workflow still works.
-
-### Is it stronger?
-
-This takes minutes to hours, and the result is a statistic:
-
-| Test | Opponent | Where |
-| --- | --- | --- |
-| `scripts/cloud_test.sh` | Another version, normally `main` | GitHub |
-| `scripts/test_change.sh` | The same | This computer |
-| `.github/workflows/rating.yml` | Five engines with a CCRL rating | GitHub |
-| `scripts/gauntlet.sh` | Stockfish at limited strength | This computer |
-| `examples/puzzles.rs` | None: counts solved puzzles, only a side check | This computer |
