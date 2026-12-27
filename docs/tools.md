@@ -152,8 +152,9 @@ finishes its game first. While the bot runs, the computer does not go to sleep b
 
 ### `scripts/run_bot_tournaments.py`
 
-Runs the bot with matchmaking, and joins arenas of the bot teams listed in the script. It
-only joins when Lichess says that bots are allowed and every player is a bot. 15 minutes
+Runs the bot with matchmaking, and joins the arenas of the bot's teams when the organiser
+allows bots and Lichess says that the bot meets the other conditions. When arenas overlap,
+it takes a team battle, and plays there for the first of its teams that takes part. 15 minutes
 before the start it restarts the bot without challenges, so that no other game is in the
 way. During the arena it asks for a new game after every game, because Lichess otherwise
 only pairs players who have the tournament page open. Ctrl-C leaves the arena first and

@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""Runs Stormefish on Lichess like run_bot_matchmaking.sh, and also joins bot arenas.
+"""Runs Stormefish on Lichess like run_bot_matchmaking.sh, and also joins arenas.
 
     scripts/run_bot_tournaments.py            run until Ctrl-C
     scripts/run_bot_tournaments.py --list     only show the arenas it would join
 
-It only joins arenas of the teams in TEAMS, and only when Lichess says that bots are
-allowed and every player who has signed up is a bot. Shortly before the start, the bot
-restarts without challenges, so that no other game is in the way, and afterwards with
-matchmaking again. Each restart lets the current game finish.
+It looks at the arenas of every team the bot is a member of, and of the teams in TEAMS,
+and joins when the organiser allows bots and the bot meets the other conditions. Humans
+may play there too. Of arenas at the same time, it takes a team battle if there is one.
 
-Before the first run, logged in as the bot on Lichess: join the team, and give the
+Shortly before the start, the bot restarts without challenges, so that no other game is in
+the way, and afterwards with matchmaking again. Each restart lets the current game finish.
+
+Before the first run, logged in as the bot on Lichess: join the teams, and give the
 token in lichess.token the permission "Create, update, and join tournaments".
 """
 import datetime
@@ -25,9 +27,11 @@ import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOKEN_FILE = os.path.join(ROOT, "lichess.token")
-TEAMS = ["active-bot-arena"]
+TEAMS = ["active-bot-arena", "bots-games"]  # they hold tournaments for bots
 PREPARE = 15 * 60  # seconds before the start: stop matchmaking
 JOIN = 2 * 60  # seconds before the start: join
+WORTH_IT = 20 * 60  # seconds that must be left of an arena that has started
+LOOK_AGAIN = 3600  # seconds until it looks for new arenas
 SCOPE = "tournament:write"
 
 
@@ -64,51 +68,69 @@ def start_time(arena):
     return at / 1000
 
 
-def refusal(arena):
-    """Why Stormefish should not play in this arena, or None. Takes the full details."""
+def end_time(arena):
+    return start_time(arena) + arena["minutes"] * 60
+
+
+def refusal(arena, teams):
+    """Why the bot cannot play in this arena, or None. Takes the full details."""
     if not arena.get("botsAllowed"):
         return "bots are not allowed"
-    if arena.get("teamMember") not in TEAMS or "teamBattle" in arena:
-        return "it is not an arena of a bot team"
     if arena.get("variant") != "standard" or arena.get("position"):
-        return "it is not normal chess"
-    if arena.get("private") or arena.get("isFinished"):
-        return "it is private or finished"
-    players = arena.get("standing", {}).get("players", [])
-    if any(player.get("title") != "BOT" for player in players):
-        return "a player is not a bot"
+        return "not normal chess"
+    if arena.get("private"):
+        return "private"
+    if arena.get("isFinished"):
+        return "finished"
+    needed = arena.get("teamMember")
+    if needed and needed not in teams:
+        return f"the bot must first join https://lichess.org/team/{needed}"
+    if "teamBattle" in arena and not battle_team(arena, teams):
+        return "the bot is in none of the teams that play"
+    # With the bot's token, Lichess judges the conditions, such as rating, for the bot.
+    if not arena.get("verdicts", {}).get("accepted", True):
+        failed = [v["condition"] for v in arena["verdicts"]["list"] if v["verdict"] != "ok"]
+        return "conditions not met: " + ", ".join(failed)
     return None
 
 
-def load(arena_id):
-    """The details of an arena, with all its players: Lichess gives ten on a page."""
-    details = json.loads(request(f"/api/tournament/{arena_id}"))
-    players = details.setdefault("standing", {}).setdefault("players", [])
-    for page in range(2, (details.get("nbPlayers", 0) + 9) // 10 + 1):
-        time.sleep(1)
-        more = json.loads(request(f"/api/tournament/{arena_id}?page={page}"))
-        players += more.get("standing", {}).get("players", [])
-    return details
+def battle_team(arena, teams):
+    """The bot's team in a team battle, or None."""
+    return next((team for team in teams if team in arena["teamBattle"]["teams"]), None)
 
 
-def upcoming(now):
-    """Arenas that have not started, soonest first, with a reason for those not to join."""
-    found = []
-    for team in TEAMS:
+def teams_of(user, token):
+    return [team["id"] for team in json.loads(request(f"/api/team/of/{user}", token=token))]
+
+
+def upcoming(now, teams, token=None):
+    """Arenas to come or with enough time left, soonest first, and why not to join them."""
+    found = {}
+    for team in dict.fromkeys(teams + TEAMS):
         lines = request(f"/api/team/{team}/arena?max=20").splitlines()
         for arena in (json.loads(line) for line in lines if line.strip()):
-            if start_time(arena) > now:
-                details = load(arena["id"])
-                found.append((start_time(details), details, refusal(details)))
+            if end_time(arena) - now > WORTH_IT and arena["id"] not in found:
+                details = json.loads(request(f"/api/tournament/{arena['id']}", token=token))
+                found[arena["id"]] = (start_time(arena), details, refusal(details, teams))
                 time.sleep(1)
-    return sorted(found, key=lambda item: item[0])
+    return sorted(found.values(), key=lambda item: item[0])
+
+
+def choose(arenas):
+    """The next arena of (start, arena) pairs, soonest first, or None. When others overlap
+    with the first one, a team battle goes before the rest."""
+    if not arenas:
+        return None
+    end = end_time(arenas[0][1])
+    overlapping = [item for item in arenas if item[0] < end]
+    return next((item for item in overlapping if "teamBattle" in item[1]), arenas[0])
 
 
 def describe(start, arena):
     clock = arena["clock"]
     when = datetime.datetime.fromtimestamp(start)
     return (f"{when:%a %d %b %H:%M}, {clock['limit'] / 60:g}+{clock['increment']}, "
-            f"{arena['minutes']} minutes: https://lichess.org/tournament/{arena['id']}")
+            f"{arena['minutes']} minutes{', team battle' if 'teamBattle' in arena else ''}: https://lichess.org/tournament/{arena['id']}")
 
 
 def read_token():
@@ -174,25 +196,25 @@ def error_text(error):
     return str(error)
 
 
-def play(bot, start, arena, token, user):
+def play(bot, start, arena, token, teams, user):
     """Joins the arena and asks for a new game after every game, until the arena is over."""
     path = f"/api/tournament/{arena['id']}"
     end = start + arena["minutes"] * 60
+    entry = {"team": battle_team(arena, teams)} if "teamBattle" in arena else {}
     while not bot.is_lichess_bot():  # the game before it can take a while
         wait(bot, time.time() + 5)
-        if time.time() > start + 0.8 * (end - start):
+        if time.time() > end - WORTH_IT / 2:
             say("The game before the arena took too long; not joining.")
             return
     wait(bot, start - JOIN)
-    reason = refusal(load(arena["id"]))
+    reason = refusal(json.loads(request(path, token=token)), teams)
     if reason:
         say(f"Not joining: {reason}.")
         return
     try:
-        request(path + "/join", {}, token)
+        request(path + "/join", entry, token)
     except urllib.error.HTTPError as error:
         say(f"Could not join: {error_text(error)}")
-        say(f"Is the bot a member of https://lichess.org/team/{arena['teamMember']}?")
         return
     say("Joined " + describe(start, arena))
     try:
@@ -203,7 +225,7 @@ def play(bot, start, arena, token, user):
                 if not status.get("playing"):
                     # Lichess pairs players who have the arena open. A bot has not, and
                     # must ask again: one request counts for a minute.
-                    request(path + "/join", {"pairMeAsap": "true"}, token)
+                    request(path + "/join", {**entry, "pairMeAsap": "true"}, token)
             except (OSError, ValueError, IndexError) as error:
                 say(f"Could not ask for a game: {error_text(error)}")
             wait(bot, min(end, time.time() + 20))
@@ -225,25 +247,31 @@ def run():
         while True:
             say("Starting with matchmaking.")
             bot.start(matchmaking=1)
-            chosen = None
-            while not chosen:
+            announced = None
+            while True:
+                chosen = None
                 try:
-                    arenas = [(start, arena) for start, arena, reason in upcoming(time.time())
-                              if not reason and arena["id"] not in seen]
-                    chosen = arenas[0] if arenas else None
+                    teams = teams_of(user, token)
+                    chosen = choose([(start, arena)
+                                     for start, arena, reason in upcoming(time.time(), teams, token)
+                                     if not reason and arena["id"] not in seen])
                 except (OSError, ValueError, KeyError) as error:
                     say(f"Could not read the arenas: {error_text(error)}")
-                if not chosen:
-                    say("No bot arena found; looking again in an hour.")
-                    wait(bot, time.time() + 3600)
+                text = "Next arena: " + describe(*chosen) if chosen else "No arena found yet."
+                if text != announced:
+                    say(text)
+                    announced = text
+                # New arenas can appear, so look again before a long wait is over.
+                if chosen and chosen[0] - PREPARE <= time.time() + LOOK_AGAIN:
+                    break
+                wait(bot, time.time() + LOOK_AGAIN)
             start, arena = chosen
             seen.add(arena["id"])
-            say("Next arena: " + describe(start, arena))
             wait(bot, start - PREPARE)
             say("Getting ready for the arena.")
             bot.start(challenges=0)
             try:
-                play(bot, start, arena, token, user)
+                play(bot, start, arena, token, teams, user)
             except (OSError, ValueError, KeyError) as error:
                 say(f"Problem with the arena: {error_text(error)}")
     except (Stop, KeyboardInterrupt) as reason:
@@ -255,7 +283,13 @@ def run():
 
 def main():
     if sys.argv[1:] == ["--list"]:
-        for start, arena, reason in upcoming(time.time()):
+        token, teams = None, TEAMS
+        if os.path.exists(TOKEN_FILE):
+            token, user = read_token()
+            teams = teams_of(user, token)
+        else:
+            print("No token here, so this is what a member of", " and ".join(TEAMS), "could join:")
+        for start, arena, reason in upcoming(time.time(), teams, token):
             print(describe(start, arena) + (f"  (not joined: {reason})" if reason else ""))
     elif sys.argv[1:]:
         sys.exit(__doc__)

@@ -167,10 +167,11 @@ scripts/run_bot_tournaments.py --list   # which ones it would join
 scripts/run_bot_tournaments.py
 ```
 
-It plays with matchmaking, and joins the daily arena of
-[Active Bot Arena](https://lichess.org/team/active-bot-arena) by itself. It never joins a
-tournament with human players. Before the first time, logged in as the bot on Lichess,
-join that team, and
+It plays with matchmaking, and joins every arena it is allowed to: those of the teams the
+bot is a member of, when the organiser lets bots play. Humans may play there too. When two
+overlap, it prefers a team battle. Before the first time, logged in as the bot on Lichess,
+join teams such as [Active Bot Arena](https://lichess.org/team/active-bot-arena) (bots only)
+and [Bots Games](https://lichess.org/team/bots-games) (team battles), and
 [make a token](https://lichess.org/account/oauth/token/create?scopes[]=bot:play&scopes[]=tournament:write&description=Stormefish)
 that may also join tournaments. Then delete `lichess.token` and run `scripts/run_bot.sh`,
 which asks for the new one.
