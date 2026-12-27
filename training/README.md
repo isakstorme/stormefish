@@ -56,12 +56,12 @@ and that are used to train Stockfish. No network made from them is in the engine
 Kaggle notebook with a GPU and Internet on, without any input:
 
 ```
-!git clone -q --depth 1 --branch main https://github.com/isakstorme/stormefish /tmp/stormefish
+!git clone -q --depth 1 --branch main-candidate https://github.com/isakstorme/stormefish /tmp/stormefish
 !HIDDEN=256 LEELA_GB=1 /tmp/stormefish/training/train.sh leela-trial /kaggle/working 1 leela
 !HIDDEN=256 /tmp/stormefish/training/train.sh leela /kaggle/working 30 leela
 ```
 
-The second line is a trial with the first GB, the third the real training. It needs 11 GB in
+The second line is a trial with the first GB, the third the real training. It needs about 12 GB in
 `/tmp`, and nothing of the data is written to `/kaggle/working`.
 
 - **File:** `test80-2022-08-aug-16tb7p.v6-dd.min.binpack` (10.8 GB) from
