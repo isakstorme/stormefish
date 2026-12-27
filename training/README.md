@@ -142,3 +142,5 @@ Every network that was tried. The files are in the `networks` release on GitHub.
 | first | 2026-12-27 | Seeds 2 and 3, 18 million positions each, `4acb816` | 128 hidden neurons, 30% result, 30 superbatches (`768d911`) | 0.00845 / 0.00893 | +322 Elo at 5+0.05 against the hand-written evaluation |
 | olddata-256 | 2026-12-27 | The same as first | 256 hidden neurons, otherwise the same (`3265d56`), 6 minutes | 0.00799 / 0.00892 | Not played: no better than 128 on other games, so it needs more positions |
 | olddata-512 | 2026-12-27 | The same as first | 512 hidden neurons, otherwise the same (`3265d56`), 12 minutes | 0.00741 / 0.00922 | Not played: worse than 128 on other games, it remembers its positions |
+| leela-256 | 2026-12-28 | Leela, about 2 billion positions | 256 hidden neurons, 30% result, 30 superbatches (`6486aef`), 23 minutes with the download | 0.02070 / 0.02118 on Leela's positions (the network `first`: about 0.0335) | Quick test running |
+| leela-512 | 2026-12-28 | Leela, about 2 billion positions | 512 hidden neurons, otherwise the same, 25 minutes | 0.01947 / 0.01994 | Quick test running |
