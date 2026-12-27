@@ -55,7 +55,8 @@ pub fn run() {
         let words: Vec<&str> = line.split_whitespace().collect();
         match words.first() {
             Some(&"uci") => {
-                println!("id name Stormefish {}", env!("CARGO_PKG_VERSION"));
+                let network = if cfg!(feature = "own-games") { " own games" } else { "" };
+                println!("id name Stormefish {}{network}", env!("CARGO_PKG_VERSION"));
                 println!("id author isakstorme");
                 println!("option name Hash type spin default {DEFAULT_HASH_MB} min 1 max 4096");
                 println!("option name Threads type spin default 1 min 1 max {MAX_THREADS}");
