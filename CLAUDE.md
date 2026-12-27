@@ -39,8 +39,11 @@ these replace "Commit and push only when asked":
   (most gains are now around 5 Elo). Undecided is not a win. The longer games
   that some changes need are played once for `main-candidate` as a whole, before the
   pull request to `main`.
-- Play the quick test (`--quick`) first, and drop the change if it is rejected. Skip it
-  only for time management, which it cannot measure.
+- Play the quick test (`--quick`) first. It asks for 30 Elo, so most real gains, of around
+  5, are rejected there: drop the change only if it measured below 0, and otherwise play
+  the full test. Skip the quick test only for time management, which it cannot measure.
+- Write every idea that was tried in `docs/experiments.md`, also small ones that a coder
+  dropped before a match.
 - Use at most 100 computer hours a day (UTC) on GitHub, all matches together, so that the
   load stays reasonable for a small project. Check with `scripts/cloud_hours.sh` before
   each match. At the limit, start no new match until the next day.
