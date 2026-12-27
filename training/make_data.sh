@@ -13,7 +13,8 @@ cd "$(dirname "$0")/.."
 source training/install_rust.sh
 
 git log -1 --format='Stormefish %h'
-cargo build --release --quiet --example selfplay
+# With the network that has learned only from such games, not the one from Leela's.
+cargo build --release --quiet --example selfplay --features own-games
 mkdir -p "$folder"
 file=$folder/games-seed$seed.bin
 [[ ! -e $file ]] || { echo "$file already exists" >&2; exit 1; }

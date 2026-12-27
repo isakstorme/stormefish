@@ -5,7 +5,7 @@
 //!   trainer prepare-leela <folder> < <file>      the same for a binpack file of Leela's games
 //!   trainer train <folder> <name> <hidden> <superbatches> <first rate> <last rate>
 //!   trainer evaluate <folder> <quantised.bin>...  the error on both sets
-//!   trainer scores <quantised.bin>                for the test in src/network.rs
+//!   trainer scores <quantised.bin> [scale=400]    for the test in src/network.rs
 
 mod data;
 mod leela;
@@ -40,7 +40,7 @@ const USAGE: &str = "usage: trainer prepare <folder> <games.bin>...
        trainer prepare-leela <folder> < <file.binpack>
        trainer train <folder> <name> <hidden> <superbatches> <first rate> <last rate>
        trainer evaluate <folder> <quantised.bin>...
-       trainer scores <quantised.bin>";
+       trainer scores <quantised.bin> [scale=400]";
 
 /// Trains a network with `hidden` neurons in the hidden layer, for each side. The learning
 /// rate falls from the first to the second of `rates`. The checkpoints are in
@@ -109,7 +109,8 @@ fn main() -> std::io::Result<()> {
             Ok(train(folder, name, hidden.parse().expect(USAGE), superbatches.parse().expect(USAGE), rates))
         }
         ["evaluate", folder, networks @ ..] if !networks.is_empty() => network::evaluate(folder, networks),
-        ["scores", network] => network::scores(network),
+        ["scores", network] => network::scores(network, SCALE),
+        ["scores", network, scale] => network::scores(network, scale.parse().expect(USAGE)),
         _ => Err(std::io::Error::other(USAGE)),
     }
 }

@@ -374,12 +374,15 @@ more games.
 
 ## Training data
 
-To train its neural network, Stormefish can play itself and save the positions:
+To train the network of the `own-games` build, Stormefish can play itself and save the positions:
 
 ```sh
-cargo run --release --example selfplay -- play data/games.bin 1000000
-cargo run --release --example selfplay -- check data/games.bin
+cargo run --release --features own-games --example selfplay -- play data/games.bin 1000000
+cargo run --release --features own-games --example selfplay -- check data/games.bin
 ```
+
+Without `--features own-games`, the scores come from the network trained on Leela's games.
+Do not use those for the network that learns only from Stormefish's own games.
 
 This uses every thread and makes about 3 million positions an hour on a laptop with
 4 cores. Give another seed to get other games; see the top of `examples/selfplay.rs`.
@@ -418,7 +421,7 @@ This uses every thread and makes about 3 million positions an hour on a laptop w
 
 - [bullet](https://github.com/jw1912/bullet) by Jamie Whiting and contributors: the
   program that trains the neural networks. The engine itself does not depend on it.
-- The neural network was trained on positions from self-play games of
+- The normal network (`src/network.bin`) was trained on positions from self-play games of
   [Leela Chess Zero](https://lczero.org/). It contains information from the
   [Leela Chess Zero training data](https://storage.lczero.org/files/training_data/), which is
   made available under the [Open Database License (ODbL)

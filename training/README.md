@@ -1,8 +1,8 @@
 # Training a neural network
 
-Stormefish plays itself, and a small network learns to predict the score of the
-search and the result of the game. The engine
-uses the network in `src/network.bin`.
+A small network learns to predict the score of a search and the result of the game. The
+normal one, `src/network.bin`, learns from games of Leela Chess Zero, and
+`src/network-own-games.bin` only from games that Stormefish plays against itself.
 
 | File | Purpose |
 |---|---|
@@ -107,16 +107,19 @@ release (not legal advice):
 1. Copy the file, such as `second-256.bin`, to `src/network.bin`. One trained only on
    Stormefish's own games goes to `src/network-own-games.bin`, for the build with
    `--features own-games`.
-2. In `src/network.rs`, set `HIDDEN` to its size, next to the name of the file. If they do not fit, the engine does not
-   compile, and says so.
+2. In `src/network.rs`, next to the name of the file, set `HIDDEN` to its size and `SCALE`
+   to the size its scores should have. If the size is wrong, the engine does not compile,
+   and says so. 400 is the scale of the training. The normal network uses 190, because
+   those trained on Leela's games give about twice the scores.
 3. Replace the scores in the test `known_scores` in `src/network.rs` with those that
-   `train.sh` printed at the end. This also prints them, without a graphics card:
+   this prints, without a graphics card. The last number is `SCALE`; `train.sh` prints them
+   for 400:
 
    ```
-   cargo run --release --manifest-path training/trainer/Cargo.toml -- scores src/network.bin
+   cargo run --release --manifest-path training/trainer/Cargo.toml -- scores src/network.bin 190
    ```
-4. Run `cargo test --release --locked`, also with `--features own-games`. It checks that no number can overflow with the
-   weights of this network.
+4. Run `cargo test --release --locked`, also with `--features own-games`. It
+   checks that no number can overflow with the weights of this network.
 5. Write the network in the log below, and its size in `README.md` and `OVERVIEW.md`.
 
 A larger network makes the engine slower, so a lower error does not mean that it plays
