@@ -21,6 +21,12 @@ const MAX_PLY: usize = 120;
 /// below the killer moves (80,000).
 const HISTORY_MAX: i32 = 16_384;
 
+/// Move ordering: the hash move first, then captures that do not lose material, killer
+/// moves, other quiet moves, and captures that do lose material. This is added to the
+/// score of a good capture, and subtracted for a losing one.
+const HASH_MOVE: i32 = 1_000_000;
+const CAPTURE: i32 = 100_000;
+
 /// The move played at a ply: the piece that moved and its destination.
 type Played = Option<(Piece, Square)>;
 
@@ -437,7 +443,7 @@ impl Searcher {
         let first_quiet = self.quiets.len();
         self.path.push(board.hash());
         for i in 0..end - first {
-            let mv = pick(&mut self.moves[first..end], i);
+            let (score, mv) = pick(&mut self.moves[first..end], i);
             let quiet = !board.is_capture(mv) && mv.promotion.is_none();
             let mut next = board.clone();
             next.play(mv);
@@ -459,7 +465,7 @@ impl Searcher {
             // Moves that lose material by static exchange, at low depth.
             if !pv_node && !in_check && !gives_check && i > 0 && depth <= 6 && best > -MATE_BOUND {
                 let margin = if quiet { -60 * depth } else { -100 * depth };
-                if see(board, mv) < margin {
+                if score < CAPTURE && see(board, mv) < margin {
                     continue;
                 }
             }
@@ -586,13 +592,17 @@ impl Searcher {
         let stand_pat = best;
         self.score_new_moves(board, first, tt_move, ply);
         for i in 0..end - first {
-            let mv = pick(&mut self.moves[first..end], i);
+            let (score, mv) = pick(&mut self.moves[first..end], i);
             if !in_check {
                 // Even winning the piece outright would not reach alpha.
                 if mv.promotion.is_none() && stand_pat + victim_value(board, mv) + 200 <= alpha {
                     continue;
                 }
-                if see(board, mv) < 0 {
+                // Only losing captures are left.
+                if score < 0 {
+                    break;
+                }
+                if score == HASH_MOVE && loses_material(board, mv) {
                     continue;
                 }
             }
@@ -664,12 +674,12 @@ impl Searcher {
         for (score, mv) in moves {
             let mv = *mv;
             *score = if Some(mv) == tt_move {
-                1_000_000
+                HASH_MOVE
             } else if board.is_capture(mv) || mv.promotion == Some(Piece::Queen) {
                 let attacker = board.piece_on(mv.from).unwrap();
                 let gain = victim_value(board, mv) * 16 - attacker as i32
                     + mv.promotion.map_or(0, |p| PIECE_VALUE[p as usize]);
-                if see(board, mv) >= 0 { 100_000 + gain } else { -100_000 + gain }
+                if loses_material(board, mv) { gain - CAPTURE } else { gain + CAPTURE }
             } else if self.killers[ply][0] == Some(mv) {
                 90_000
             } else if self.killers[ply][1] == Some(mv) {
@@ -719,7 +729,7 @@ fn from_tt(score: i32, ply: usize) -> i32 {
 }
 
 /// Selection sort step: swaps the best remaining move into position `i`.
-fn pick(moves: &mut [(i32, Move)], i: usize) -> Move {
+fn pick(moves: &mut [(i32, Move)], i: usize) -> (i32, Move) {
     let mut best = i;
     for j in i + 1..moves.len() {
         if moves[j].0 > moves[best].0 {
@@ -727,7 +737,7 @@ fn pick(moves: &mut [(i32, Move)], i: usize) -> Move {
         }
     }
     moves.swap(i, best);
-    moves[i].1
+    moves[i]
 }
 
 /// Adds the captures and queen promotions to `moves`, with a score of zero.
@@ -749,6 +759,13 @@ fn victim_value(board: &Position, mv: Move) -> i32 {
         return 0;
     }
     PIECE_VALUE[board.piece_on(mv.to).unwrap_or(Piece::Pawn) as usize]
+}
+
+/// Whether the static exchange evaluation of a move is negative.
+fn loses_material(board: &Position, mv: Move) -> bool {
+    let attacker = board.piece_on(mv.from).unwrap();
+    // Taking a piece worth at least as much is never bad, even if it is taken back.
+    victim_value(board, mv) < PIECE_VALUE[attacker as usize] && see(board, mv) < 0
 }
 
 /// Static exchange evaluation: material won by `mv` if both sides keep
@@ -913,6 +930,18 @@ mod tests {
         check("4k3/8/3p4/4p3/8/8/8/4R1K1 w - - 0 1", "e1e5", 100 - 500);
         // Plain en passant.
         check("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1", "e5d6", 100);
+    }
+
+    #[test]
+    fn losing_captures_are_picked_last() {
+        // The pawn takes a free pawn, the rook a protected knight.
+        let board = "4k3/8/2p5/3n4/8/2p2p2/4P3/K2R4 w - - 0 1".parse().unwrap();
+        let s = Searcher::new(1, Arc::default());
+        let mut moves = ["d1d5", "a1b1", "e2f3"].map(|m| (0, m.parse().unwrap()));
+        s.score_moves(&board, &mut moves, None, 0);
+        let order = [0, 1, 2].map(|i| pick(&mut moves, i));
+        assert_eq!(order.map(|(_, mv)| mv.to_string()), ["e2f3", "a1b1", "d1d5"]);
+        assert!(order[0].0 > CAPTURE && order[2].0 < 0);
     }
 
     #[test]
