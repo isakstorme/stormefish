@@ -49,3 +49,4 @@ Every network that was tried. Data: seeds, positions and the commit that made th
 
 | Name | Date | Data | Settings (commit) | Error, trained / other games | Match |
 |---|---|---|---|---|---|
+| first | 2026-12-27 | Seeds 2 and 3, 18 million positions each, `4acb816` | 128 hidden neurons, 30% result, 30 superbatches (`768d911`) | 0.00845 / 0.00893 | Not yet |
