@@ -156,6 +156,23 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       Penalising missing pawns in front of the king with hand-picked weights did not
       help (+1 to +4 Elo at half and normal strength, about -45 at double), and
       weights fitted to game results lost (-8 and -27 Elo).
+- [ ] **An opening book of its own:** positions that Stormefish has searched in
+      advance, so it saves time in the opening and still plays its own moves. On
+      Lichess it now plays without a book, and spent about 5 seconds a move in the
+      opening of a 3+1 game. Do this after the next network, since a stronger engine
+      needs a new book.
+      - *Positions:* start from the first position. For Stormefish's turns, follow its
+        best moves; for the opponent's, the moves played most often in the Lichess
+        database, so that no time goes to positions that never happen.
+      - *Search:* long, such as 30 seconds a position. That is about 4,800 positions
+        in 10 hours with 4 searches at a time.
+      - *Choice:* save the scores, and pick at random among moves that are almost as
+        good as the best, so that opponents cannot repeat a won game.
+      - *File:* separate from `book/stormeman.book`, whose weights are game counts,
+        and with its own option.
+      - *Test:* with a clock, with against without this book, from the first position.
+        The usual matches start after the opening, so they cannot show it. Expect a
+        small gain.
 - [ ] **Better time management** (`src/time.rs`): how long to think now depends
       only on the clock, not on the position. Things to try, one at a time:
       - Stop earlier when the best move has stayed the same for several depths,
