@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(gh pr merge:*)",
+      "Bash(gh api *pulls/*/merge*)",
+      "Bash(git push origin main)",
+      "Bash(git push origin HEAD:main)",
+      "Read(**/lichess.token)"
+    ]
+  }
+}

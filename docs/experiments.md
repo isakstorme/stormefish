@@ -1,0 +1,10 @@
+# Experiments
+
+Every change tried on the way to `main-candidate`, also those that failed. The forecast
+is written before the match. Matches are at 5+0.05 against the branch's base, unless
+noted; Elo is with its 95% interval.
+
+| Date | Change (branch) | Forecast | Result | Decision |
+|---|---|---|---|---|
+| 2026-12-27 | Think longer when the best move changes (`time-management`) | - | +6 (+1 to +10), 8,000 games, undecided | Tested further together with the next |
+| 2026-12-27 | The same, and stop early when one move is clear (`stop-when-clear`) | more than +6 | running: +5 (-1 to +12) after 4,000 games | |

@@ -25,6 +25,22 @@ README.md for the layout, setup and everyday commands.
   result in the commit message. "Which test to run" in README.md tells which changes,
   and every release, also need longer games.
 
+## Autonomous work on `main-candidate`
+
+The user lets agents improve Stormefish on their own (since 2026-12-27). For this work,
+these replace "Commit and push only when asked":
+
+- Commit, push, and merge into `main-candidate` without asking. Never merge into `main`:
+  only the user does, through a pull request from `main-candidate`.
+- The roles are in `.claude/agents/`. The main session leads: it starts the matches,
+  merges, and keeps `docs/experiments.md`, with a forecast before each match.
+- Merge an engine change only when the reviewer found no open problems, the tests pass
+  after a rebase on `main-candidate`, and it won its match at 5+0.05. The longer games
+  that some changes need are played once for `main-candidate` as a whole, before the
+  pull request to `main`.
+- Only the main session starts or stops the bot, and never during a game.
+- Keep every trained network, also those that lost. Ask before anything that costs money.
+
 ## Rules
 
 - Never commit or print the Lichess token (`lichess.token`).
