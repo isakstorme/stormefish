@@ -160,7 +160,7 @@ from Stormefish's own games, to predict a mix of the search's score (70%) and th
 result of the game (30%).
 
 - **Inputs:** 768, one for each piece, colour and square.
-- **Hidden layer:** 128 values, each the sum of the weights of the pieces on the
+- **Hidden layer:** 128 values (`HIDDEN`), each the sum of the weights of the pieces on the
   board. They exist twice, as seen by White and by Black.
 - **Output:** the hidden values are limited to 0 to 1 and squared (SCReLU), then
   multiplied by the output weights and added up.
@@ -170,6 +170,8 @@ not computed again: the evaluator remembers them for each ply, compares the piec
 those of the parent position, and adds and subtracts the weights of what changed. On
 processors with AVX2, found when the program runs, it uses a version of the same code
 that handles 16 numbers at a time.
+
+To use a network of another size, see [training/README.md](training/README.md#put-a-network-in-the-engine).
 
 It beat the hand-written evaluation by 322 Elo at 5+0.05, and is also faster.
 Tests check that the scores are the same as those of a slow and simple calculation.

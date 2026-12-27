@@ -192,7 +192,7 @@ bottom of each file:
 | `src/movegen.rs` | Legal moves in tricky positions, and whether a game is won or drawn |
 | `src/san.rs` | Reading and writing moves like Nf3 |
 | `src/search.rs` | Finding mates (also with four threads), positions without legal moves, exchange evaluation, repetition, and the scores of continuation history |
-| `src/network.rs` | The score equals that of a slow and simple calculation, in every puzzle position and after every legal move from it. Some scores computed by a separate program. The weights are small enough for the short numbers used |
+| `src/network.rs` | The score equals that of a slow and simple calculation, in every puzzle position and after every legal move from it. Some scores computed by the trainer. The versions for processors with and without AVX2 agree. The weights are small enough for the short numbers used |
 | `src/eval.rs` | The hand-written evaluation: symmetry between colours, dangers to a king, passed and doubled pawns, and insufficient material |
 | `src/time.rs` | Never planning more time than is left, keeping some back for lag, and less time for a clear move |
 | `src/tt.rs` | Packing of table entries |
