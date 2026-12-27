@@ -151,12 +151,12 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       bench gave -5% to +10% speed, but a game was running (2026-12-26). Measure again
       with nothing else running, and also after the neural network, where the compiler
       can use AVX2. The bench must give the same nodes.
-- [ ] **Profile-guided build (PGO):** the compiler first records which code the engine uses
-      most, during the bench, and then builds it again with that knowledge. The bench must
-      give the same nodes. The release notes of Rust-In-Pieces 0.64.1
-      (<https://github.com/tam137/Rust-In-Pieces/releases>) report 6.7% less time per
-      node and about +15 Elo. For the bot and for releases, since it needs an extra tool
-      (`llvm-tools`); a normal `cargo build` must keep working.
+- [ ] **Profile-guided build (PGO):** the compiler records which code the engine uses most,
+      and builds it again with that knowledge. Rust-In-Pieces reports about +15 Elo
+      (<https://github.com/tam137/Rust-In-Pieces/releases>). Tried on 2026-12-27 and
+      **6% slower** here: 4% fewer instructions, but 33% more wrongly predicted branches,
+      partly in `pick` in `src/search.rs`. The script is on the branch `pgo-build`. Worth
+      trying again on another processor, or after `pick` works without branches.
 - [ ] **Low clock without increment:** with the bot's 200 ms `Move Overhead`, the
       engine gets only about 1 ms per move below roughly 6 seconds. Find a better
       balance between strength and losing on time. Test with a clock
