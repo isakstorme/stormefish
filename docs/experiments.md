@@ -38,6 +38,14 @@ Largest possible gain first:
 | 2026-12-27 | Faster search with the same nodes (`faster-search-2`): no allocations, prefetching, less work in the network; 38% more nodes per second on the laptop | +20 to +35 | **Quick test: +68 (+55 to +82)**, 1,008 games, won (LLR 34.34). No full test needed: the same nodes | Merged |
 | 2026-12-27 | All of `main-candidate` against `v4` at **20+0.2**, for the release of v4.1. The user allowed more than 100 computer hours on this day | +40 to +80 | **+73 (+62 to +85)**, 1,008 games, won (LLR 10.26), no losses on time | Release |
 
+## Merged without a match
+
+The bench nodes are the same, so only the speed can change.
+
+| Date | Change | Speed |
+|---|---|---|
+| 2026-12-27 | Room for networks of 256 and 512 hidden values, and a faster output and update of the network | 128: +5% (uncertain, 1.8% fewer instructions). Against the old 128: 256 the same, 512 -18% |
+
 ## Tried without a match
 
 Dropped because they did not make the engine faster. All kept the same nodes. The computer was busy, so differences of about 1% are uncertain.
