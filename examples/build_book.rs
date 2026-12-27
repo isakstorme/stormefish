@@ -1,0 +1,485 @@
+//! Builds a book of positions that Stormefish has searched in advance (the format is in
+//! `src/searched_book.rs`). First count what people play, once:
+//!
+//!   build_book count <moves.txt> [min rating] [plies] [min games] < games.pgn
+//!
+//! It keeps positions from the first `plies` (default 30) that came up in at least
+//! `min games` (default 10) games between players rated `min rating` (default 2000) or more.
+//! The Lichess database (https://database.lichess.org, CC0) suits it, and the first part of
+//! a month is enough: curl -r 0-419430399 <month>.pgn.zst | zstdcat | ...
+//!
+//! Then search. Stop it at any time, and run the same command to continue:
+//!
+//!   build_book search <moves.txt> <book> <positions> [option=value ...]
+//!
+//!   ms=30000     time for a position's best move; every other move gets at most the same
+//!   searches=1   positions searched at the same time, with one thread each
+//!   hash=128     MB for each search
+//!   moves=3      save at most this many moves for a position
+//!   margin=10    save moves at most this many centipawns worse than the best
+//!   share=0.02   follow the opponent's moves that are played at least this often
+//!   games=10     ...and in at least this many games
+//!
+//! It starts from the first position, for both colours. On Stormefish's turn it follows the
+//! moves in the book, which the engine picks from at random, and on the opponent's turn the
+//! moves from the games. So every position has a probability, and the most likely one is
+//! searched next: whenever it stops, the book has the positions that matter most.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fs::{File, OpenOptions};
+use std::io::{self, BufWriter, Read, Write};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
+
+use stormefish::book::{Book, key};
+use stormefish::pgn::{Game, read_games};
+use stormefish::position::Position;
+use stormefish::san::parse_san;
+use stormefish::search::Searcher;
+use stormefish::searched_book::{FORMAT, SearchedBook};
+use stormefish::time::Limits;
+use stormefish::types::{Color, Move};
+
+const USAGE: &str = "usage: build_book count <moves.txt> [min rating] [plies] [min games] < games.pgn
+       build_book search <moves.txt> <book> <positions> [ms=30000] [searches=1] [hash=128]
+                  [moves=3] [margin=10] [share=0.02] [games=10]";
+/// The book ends here, also when pieces go back and forth.
+const MAX_PLIES: usize = 60;
+const NETWORK: &[u8] = include_bytes!("../src/network.bin");
+
+type Error = Box<dyn std::error::Error>;
+type Scored = Vec<(Move, i32)>;
+
+/// How often each move was played in each position.
+#[derive(Default)]
+struct Counts(HashMap<String, HashMap<Move, u64>>);
+
+impl Counts {
+    fn add(&mut self, game: &Game, min_rating: u32, plies: usize) -> bool {
+        let strong = |name| game.tag(name).parse().unwrap_or(0) >= min_rating;
+        if !game.is_standard()
+            || game.is_ultrabullet()
+            || !(strong("WhiteElo") && strong("BlackElo"))
+        {
+            return false;
+        }
+        let mut board = Position::default();
+        for san in game.moves().iter().take(plies) {
+            let Some(mv) = parse_san(&board, san) else { break };
+            *self.0.entry(key(&board)).or_default().entry(mv).or_default() += 1;
+            board.play(mv);
+        }
+        true
+    }
+
+    /// Writes the format of `book/stormeman.book`: the weights are numbers of games.
+    fn write(&self, mut out: impl Write, min_games: u64) -> io::Result<usize> {
+        let mut positions: Vec<_> =
+            self.0.iter().filter(|(_, moves)| moves.values().sum::<u64>() >= min_games).collect();
+        positions.sort_by_key(|(key, _)| *key);
+        for (key, moves) in &positions {
+            let mut moves: Vec<_> = moves.iter().map(|(mv, n)| (*n, mv.to_string())).collect();
+            moves.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+            let moves: Vec<String> = moves.iter().map(|(n, mv)| format!("{mv}:{n}")).collect();
+            writeln!(out, "{key}\t{}", moves.join(" "))?;
+        }
+        Ok(positions.len())
+    }
+}
+
+/// Which of the opponent's moves to follow.
+struct Opponent {
+    games: Book,
+    min_share: f64,
+    min_games: u64,
+}
+
+impl Opponent {
+    /// The moves to follow and how likely each is. The rest is the chance of another move.
+    fn moves(&self, board: &Position) -> Vec<(Move, f64)> {
+        let moves = self.games.moves(board);
+        let total: u64 = moves.iter().map(|(_, n)| n).sum();
+        moves
+            .iter()
+            .filter(|(_, n)| *n >= self.min_games)
+            .map(|&(mv, n)| (mv, n as f64 / total as f64))
+            .filter(|(_, share)| *share >= self.min_share)
+            .collect()
+    }
+}
+
+/// The book and its file. The file is all that has to be kept to continue later.
+struct Building {
+    opponent: Opponent,
+    book: SearchedBook,
+    file: File,
+    /// Positions that are being searched now.
+    searching: BTreeSet<String>,
+}
+
+impl Building {
+    /// Starts a new book, or continues one that was made with the same `settings`.
+    fn open(path: &str, settings: &str, opponent: Opponent) -> Result<Building, Error> {
+        let header = format!("{FORMAT}\n# {settings}\n");
+        let mut file =
+            OpenOptions::new().read(true).append(true).create(true).open(path)?;
+        let mut text = String::new();
+        file.read_to_string(&mut text)?;
+        if text.is_empty() {
+            file.write_all(header.as_bytes())?;
+            text = header.clone();
+        }
+        // The last line may be unfinished, if the computer stopped while writing it.
+        let whole = text.rfind('\n').map_or(0, |i| i + 1);
+        let book = SearchedBook::parse(&text[..whole]).map_err(|e| format!("{path}: {e}"))?;
+        if !text.starts_with(&header) {
+            let found = text.lines().nth(1).unwrap_or_default();
+            return Err(format!(
+                "{path} was made with other settings, and the scores would not be comparable:\n\
+                 it has {found}\n   not # {settings}"
+            )
+            .into());
+        }
+        if whole < text.len() {
+            file.set_len(whole as u64)?;
+        }
+        Ok(Building { opponent, book, file, searching: BTreeSet::new() })
+    }
+
+    /// The most likely position that is still to be searched, with its probability.
+    ///
+    /// This walks through the whole book every time. That takes milliseconds, a search takes
+    /// seconds, and so the probabilities are always right: when a second way to a position
+    /// is found, everything after it becomes more likely too.
+    fn next(&self) -> Option<(f64, Position)> {
+        let mut waiting: BTreeMap<String, (f64, Position)> = BTreeMap::new();
+        let add = |to: &mut BTreeMap<String, (f64, Position)>, chance: f64, board: Position| {
+            to.entry(key(&board)).or_insert((0.0, board)).0 += chance;
+        };
+        for us in [Color::White, Color::Black] {
+            let mut now = BTreeMap::new();
+            add(&mut now, 0.5, Position::default());
+            for _ in 0..MAX_PLIES {
+                let mut after = BTreeMap::new();
+                for (key, (chance, board)) in now {
+                    let moves = if board.side_to_move() != us {
+                        self.opponent.moves(&board)
+                    } else if let Some(moves) = self.book.get(&board) {
+                        moves.iter().map(|&(mv, _)| (mv, 1.0 / moves.len() as f64)).collect()
+                    } else {
+                        if !self.searching.contains(&key) && !board.legal_moves().is_empty() {
+                            add(&mut waiting, chance, board);
+                        }
+                        continue;
+                    };
+                    for (mv, share) in moves {
+                        let mut next = board.clone();
+                        next.play(mv);
+                        add(&mut after, chance * share, next);
+                    }
+                }
+                now = after;
+            }
+        }
+        waiting.into_values().max_by(|a, b| a.0.total_cmp(&b.0))
+    }
+
+    fn save(&mut self, board: &Position, moves: Scored) -> io::Result<()> {
+        // One write for the whole line, so that a stop hardly ever cuts it in two.
+        self.file.write_all(SearchedBook::line(board, &moves).as_bytes())?;
+        self.searching.remove(&key(board));
+        self.book.insert(board, moves);
+        Ok(())
+    }
+}
+
+/// Searches positions until the book has `total`, or none are left. Several threads can run
+/// this at the same time; `changed` tells them that a search is done.
+fn work(
+    building: &Mutex<Building>,
+    changed: &Condvar,
+    total: usize,
+    mut search: impl FnMut(&Position) -> Scored,
+) -> io::Result<()> {
+    let mut b = building.lock().unwrap();
+    while b.book.len() + b.searching.len() < total {
+        let Some((chance, board)) = b.next() else {
+            if b.searching.is_empty() {
+                break;
+            }
+            // The searches that are running may lead to new positions.
+            b = changed.wait(b).unwrap();
+            continue;
+        };
+        b.searching.insert(key(&board));
+        drop(b);
+        let moves = search(&board);
+        b = building.lock().unwrap();
+        let line = SearchedBook::line(&board, &moves);
+        b.save(&board, moves)?;
+        eprint!("{}/{total}, probability {chance:.5}: {line}", b.book.len());
+        changed.notify_all();
+    }
+    Ok(())
+}
+
+/// Finds the best move and its score, then the best of the other moves, and so on, until a
+/// move is more than `margin` worse.
+///
+/// Each score is that of a full search, unlike what the first search knows about the other
+/// moves: only that they are not better. The scores are comparable since all come from the
+/// same depth. A move that cannot be searched that deep in the same time is left out.
+fn search_moves(
+    searcher: &mut Searcher,
+    board: &Position,
+    time: Duration,
+    max_moves: usize,
+    margin: i32,
+) -> Scored {
+    // Then the result does not depend on the positions searched before.
+    searcher.new_game();
+    searcher.excluded.clear();
+    let mut limits = Limits { movetime: Some(time), ..Default::default() };
+    let mut moves = Scored::new();
+    while moves.len() < max_moves {
+        let Some((mv, score)) = searcher.search(board, &[], &limits) else { break };
+        let depth = searcher.depth();
+        if limits.depth.is_some_and(|wanted| depth < wanted)
+            || moves.iter().any(|&(_, better)| score < better - margin)
+        {
+            break;
+        }
+        limits.depth = Some(depth.max(1));
+        moves.push((mv, score));
+        searcher.excluded.push(mv);
+    }
+    // A later search can find a higher score than the first one.
+    moves.sort_by_key(|&(_, score)| -score);
+    let best = moves[0].1;
+    moves.retain(|&(_, score)| score >= best - margin);
+    moves
+}
+
+fn count(args: &[String]) -> Result<(), Error> {
+    let (path, rest) = args.split_first().ok_or(USAGE)?;
+    let number = |i: usize, default: u32| rest.get(i).map_or(Ok(default), |text| text.parse());
+    let (min_rating, plies, min_games) = (number(0, 2000)?, number(1, 30)?, number(2, 10)?);
+    let mut counts = Counts::default();
+    let (mut games, mut used) = (0, 0);
+    read_games(io::stdin().lock(), |game| {
+        games += 1;
+        used += counts.add(game, min_rating, plies as usize) as u64;
+    })?;
+    if used == 0 {
+        return Err(format!("none of the {games} games can be used").into());
+    }
+    let mut out = BufWriter::new(File::create(path)?);
+    writeln!(out, "# How often each move was played in {used} games of players rated {min_rating}")?;
+    writeln!(out, "# or more. Made by examples/build_book.rs.")?;
+    let positions = counts.write(&mut out, min_games.into())?;
+    out.flush()?;
+    eprintln!("{used} of {games} games used; wrote {positions} positions");
+    Ok(())
+}
+
+fn search(args: &[String]) -> Result<(), Error> {
+    let [games, path, total, options @ ..] = args else { return Err(USAGE.into()) };
+    let total: usize = total.parse()?;
+    let (mut ms, mut searches, mut hash, mut moves, mut margin) = (30_000, 1, 128, 3, 10);
+    let (mut min_share, mut min_games) = (0.02, 10);
+    for option in options {
+        match option.split_once('=').ok_or(USAGE)? {
+            ("ms", value) => ms = value.parse()?,
+            ("searches", value) => searches = value.parse()?,
+            ("hash", value) => hash = value.parse()?,
+            ("moves", value) => moves = value.parse()?,
+            ("margin", value) => margin = value.parse()?,
+            ("share", value) => min_share = value.parse()?,
+            ("games", value) => min_games = value.parse()?,
+            _ => return Err(USAGE.into()),
+        }
+    }
+    if ms == 0 || searches == 0 || hash == 0 || moves == 0 || margin < 0 {
+        return Err("ms, searches, hash and moves must be at least 1, and margin at least 0".into());
+    }
+    let games = Book::parse(&std::fs::read_to_string(games).map_err(|e| format!("{games}: {e}"))?);
+    let opponent = Opponent { games, min_share, min_games };
+    if opponent.moves(&Position::default()).is_empty() {
+        return Err("the first file has no moves for the first position; make it with count".into());
+    }
+    // What the scores and the choice of moves depend on. The network is named by a checksum
+    // (FNV-1a), since a new one does not always get a new version number.
+    let network = NETWORK
+        .iter()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
+    let version = env!("CARGO_PKG_VERSION");
+    let settings = format!(
+        "Stormefish {version}, network {network:016x}, ms={ms} hash={hash} moves={moves} margin={margin}"
+    );
+    let building = Mutex::new(Building::open(path, &settings, opponent)?);
+    let changed = Condvar::new();
+    std::thread::scope(|scope| {
+        for _ in 0..searches {
+            std::thread::Builder::new()
+                .stack_size(32 << 20)
+                .spawn_scoped(scope, || {
+                    let mut searcher = Searcher::new(hash, Arc::default());
+                    let time = Duration::from_millis(ms);
+                    let result = work(&building, &changed, total, |board| {
+                        search_moves(&mut searcher, board, time, moves, margin)
+                    });
+                    if let Err(e) = result {
+                        eprintln!("cannot write {path}: {e}");
+                        std::process::exit(1);
+                    }
+                })
+                .expect("failed to start a search thread");
+        }
+    });
+    let len = building.into_inner().unwrap().book.len();
+    if len < total {
+        eprintln!("only {len} positions: for more, count more games or lower share and games");
+    }
+    Ok(())
+}
+
+fn main() -> Result<(), Error> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let result = match args.split_first() {
+        Some((command, rest)) if command == "count" => count(rest),
+        Some((command, rest)) if command == "search" => search(rest),
+        _ => Err(USAGE.into()),
+    };
+    if let Err(e) = result {
+        eprintln!("{e}");
+        std::process::exit(1);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PGN: &str = "[WhiteElo \"2100\"]\n[BlackElo \"2000\"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *\n\n\
+                       [WhiteElo \"2100\"]\n[BlackElo \"2000\"]\n\n1. Nf3 Nc6 2. e4 e5 3. Bc4 Bc5 *\n\n\
+                       [WhiteElo \"2100\"]\n[BlackElo \"2000\"]\n\n1. e4 c5 2. Nf3 d6 3. d4 *\n\n\
+                       [WhiteElo \"2100\"]\n[BlackElo \"1999\"]\n\n1. a4 *\n";
+
+    fn opponent() -> Opponent {
+        let mut counts = Counts::default();
+        let mut used = 0;
+        read_games(PGN.as_bytes(), |game| used += counts.add(game, 2000, 30) as u32).unwrap();
+        assert_eq!(used, 3);
+        let mut text = Vec::new();
+        counts.write(&mut text, 1).unwrap();
+        let games = Book::parse(std::str::from_utf8(&text).unwrap());
+        Opponent { games, min_share: 0.0, min_games: 1 }
+    }
+
+    /// An empty place for a book, in the system's folder for temporary files.
+    fn temporary(name: &str) -> String {
+        let path = std::env::temp_dir().join(format!("stormefish-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        path.to_str().unwrap().to_owned()
+    }
+
+    /// Runs with a fast replacement for the search: it plays what the games have.
+    /// Returns the positions it searched.
+    fn run(path: &str, total: usize, threads: usize) -> Vec<String> {
+        let building = Mutex::new(Building::open(path, "test", opponent()).unwrap());
+        let (changed, games) = (Condvar::new(), opponent().games);
+        let searched = Mutex::new(Vec::new());
+        std::thread::scope(|scope| {
+            for _ in 0..threads {
+                scope.spawn(|| {
+                    let search = |board: &Position| {
+                        searched.lock().unwrap().push(key(board));
+                        let moves: Scored =
+                            games.moves(board).iter().map(|&(mv, n)| (mv, n as i32)).collect();
+                        if moves.is_empty() { vec![(board.legal_moves()[0], 0)] } else { moves }
+                    };
+                    work(&building, &changed, total, search).unwrap();
+                });
+            }
+        });
+        searched.into_inner().unwrap()
+    }
+
+    #[test]
+    fn follows_the_moves_of_the_opponent() {
+        let mut opponent = opponent();
+        let moves = |opponent: &Opponent| -> Vec<String> {
+            let moves = opponent.moves(&Position::default());
+            moves.iter().map(|(mv, share)| format!("{mv} {share:.2}")).collect()
+        };
+        assert_eq!(moves(&opponent), ["e2e4 0.67", "g1f3 0.33"]);
+        opponent.min_games = 2;
+        assert_eq!(moves(&opponent), ["e2e4 0.67"]);
+        (opponent.min_games, opponent.min_share) = (1, 0.7);
+        assert!(moves(&opponent).is_empty());
+    }
+
+    #[test]
+    fn searches_likely_positions_first_and_each_once() {
+        let path = temporary("order");
+        let searched = run(&path, 100, 1);
+        assert_eq!(searched[0], key(&Position::default()));
+        // As Black, two of three games start with e4.
+        assert!(searched[1].contains("/4P3/8/PPPP1PPP/"), "{searched:?}");
+        // Both move orders lead to 1. e4 e5 2. Nf3 Nc6, for White and for Black.
+        let unique: BTreeSet<&String> = searched.iter().collect();
+        assert_eq!(unique.len(), searched.len());
+        // Several threads end with the same positions.
+        let parallel = temporary("parallel");
+        assert_eq!(run(&parallel, 100, 3).len(), searched.len());
+        assert_eq!(SearchedBook::load(&path), SearchedBook::load(&parallel));
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_file(parallel).unwrap();
+    }
+
+    #[test]
+    fn continues_after_a_stop() {
+        let (path, whole) = (temporary("stop"), temporary("whole"));
+        let all = run(&whole, 8, 1);
+        assert_eq!(all.len(), 8);
+        let mut searched = run(&path, 3, 1);
+        // Stopped while writing a line.
+        let mut file = OpenOptions::new().append(true).open(&path).unwrap();
+        file.write_all(b"rnbqkbnr/pppp").unwrap();
+        searched.extend(run(&path, 8, 1));
+        assert_eq!(searched, all);
+        let read = |path: &str| std::fs::read_to_string(path).unwrap();
+        assert_eq!(read(&path), read(&whole));
+        assert!(run(&path, 8, 1).is_empty());
+
+        // Another version, or a file that is not a book, is refused and left alone.
+        assert!(Building::open(&path, "other", opponent()).is_err());
+        assert_eq!(read(&path), read(&whole));
+        std::fs::write(&path, "my notes").unwrap();
+        assert!(Building::open(&path, "test", opponent()).is_err());
+        assert_eq!(read(&path), "my notes");
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_file(whole).unwrap();
+    }
+
+    #[test]
+    fn saves_moves_that_are_almost_as_good() {
+        let mut searcher = Searcher::new(8, Arc::default());
+        let mut search = |fen: &str, max_moves, margin| {
+            // Long enough for the few depths that a mate or a queen needs.
+            let time = Duration::from_millis(100);
+            search_moves(&mut searcher, &fen.parse().unwrap(), time, max_moves, margin)
+        };
+        // Only one move wins the queen.
+        let moves = search("3qk3/8/8/8/8/8/8/3RK3 w - - 0 1", 3, 50);
+        assert_eq!(moves.len(), 1);
+        assert_eq!(moves[0].0.to_string(), "d1d8");
+        let start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+        assert_eq!(search(start, 1, 1000).len(), 1);
+        let moves = search(start, 3, 1000);
+        assert!(moves.iter().all(|&(_, score)| score <= moves[0].1), "{moves:?}");
+        let different: BTreeSet<String> = moves.iter().map(|(mv, _)| mv.to_string()).collect();
+        assert_eq!(different.len(), moves.len());
+    }
+}

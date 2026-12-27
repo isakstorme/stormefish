@@ -9,6 +9,10 @@ cozy-chess = { version = "0.3.4", features = ["std"] }
 
 # `cargo test` skips the tests in examples unless asked.
 [[example]]
+name = "build_book"
+test = true
+
+[[example]]
 name = "match"
 test = true
 
