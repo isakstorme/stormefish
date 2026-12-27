@@ -45,6 +45,10 @@ fn convert(record: &[u8; 32]) -> Result<ChessBoard, String> {
 
 /// Reads all games, keeps some apart, and writes the others in random order.
 pub fn prepare(folder: &str, files: &[&str]) -> io::Result<()> {
+    // `train` would use those instead.
+    if fs::exists(crate::leela::train_file(folder))? {
+        return Err(io::Error::other(format!("{folder} has positions of Leela: choose another folder")));
+    }
     fs::create_dir_all(folder)?;
     let (mut train, mut test) = (Vec::new(), Vec::new());
     for file in files {
