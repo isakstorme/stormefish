@@ -325,7 +325,7 @@ The search extends checks by one ply, and quiescence search follows captures
 past the horizon. These extensions are missing; test each with SPRT against
 `main`:
 
-- [ ] **Singular extensions:** when the table move is much better than every
+- [x] **Singular extensions:** when the table move is much better than every
       other move (a reduced search excluding it fails low), search it one ply
       deeper. The largest gain of these in strong engines, but needs a search
       with an excluded move and careful tuning.
