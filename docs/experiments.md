@@ -5,15 +5,15 @@ is written before the match. Matches are at 5+0.05 against the branch's base, un
 noted; Elo is with its 95% interval. SPRT asked [0, 10] up to and including continuation
 history, and [0, 5] after that, because two gains in a row landed around 6.
 
-## Next release: v4.1
+## Releases
 
-Small releases, often. When the winners in `main-candidate` add up to about 15 Elo, or a
-new network wins:
+Small releases, often. When the winners in `main-candidate` add up to about 15 Elo since the
+last version, or a new network wins:
 
-1. Play `main-candidate` against `v4` at 20+0.2 with `--sprt 0 5`; it must win.
-2. Set the version to 4.1.0, and play the rating match against other engines.
-3. Record both results, and open a pull request to `main`. The user merges, and then
-   the tag `v4.1` is made.
+1. Play `main-candidate` against the last version at 20+0.2 with `--sprt 0 5`; it must win.
+2. Set the version, on a branch such as `release-v4.2`, and play the rating match.
+3. Record both results, and open a pull request to `main`. The user merges, and then the
+   tag is made and `main-candidate` moves onto the new `main`.
 
 ## Next
 

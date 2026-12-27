@@ -55,3 +55,20 @@ The same settings, with opponents closer to v4 (run 52092268089).
 | avalanche-2.1.0 | 22 | 68 | 110 | 28.0% | 3227 |
 
 Estimated CCRL blitz rating: 3253 ± 20
+
+## 2026-12-27, v4.1, CCRL scale
+
+204 games against each engine at 10+0.1, 1 thread (run 52155627460). The opponents are the
+same as for v4 above, where the estimate was 3253 ± 20.
+
+| Opponent | CCRL blitz | Wins | Draws | Losses | Score | Rating |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| leorik-2.4 | 2829 | 189 | 13 | 2 | 95.8% | 3374 |
+| renegade-0.12.0 | 2935 | 161 | 35 | 8 | 87.5% | 3273 |
+| 4ku-4.0 | 3036 | 135 | 56 | 13 | 79.9% | 3276 |
+| simbelmyne-1.10.0 | 3238 | 112 | 73 | 19 | 72.8% | 3409 |
+| avalanche-2.1.0 | 3391 | 40 | 91 | 73 | 41.9% | 3334 |
+
+Estimated CCRL blitz rating: 3339 ± 21
+
+Against v4 at 20+0.2: +73 Elo (95% +62 to +85) in 1,008 games.
