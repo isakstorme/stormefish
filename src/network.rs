@@ -1,8 +1,8 @@
 //! Evaluation with a neural network (NNUE), trained on Stormefish's own games.
 //!
-//! The network is (768 -> 128)x2 -> 1. An input is one if a certain piece stands on a
-//! certain square. The 128 hidden values are the sums of the weights of those inputs,
-//! and exist twice: as seen by White and by Black. The score is computed from both.
+//! The network is (768 -> HIDDEN)x2 -> 1. An input is one if a certain piece stands on a
+//! certain square. The hidden values are the sums of the weights of those inputs, and
+//! exist twice: as seen by White and by Black. The score is computed from both.
 //!
 //! A move changes only two to four inputs, so the hidden values are not computed again
 //! for each position: they are copied from a similar position and updated. This idea is
@@ -13,7 +13,12 @@ use crate::bitboard::BitBoard;
 use crate::position::Position;
 use crate::types::{Color, Piece, Square};
 
+/// The number of hidden values, for each side. For a network of another size, change this
+/// and replace network.bin: see training/README.md.
 const HIDDEN: usize = 128;
+/// So many hidden values are updated at once: with AVX2, they fit in half the registers.
+const BLOCK: usize = 128;
+const _: () = assert!(HIDDEN % BLOCK == 0, "HIDDEN must be a multiple of BLOCK");
 /// One is this number in the hidden values and in the output weights.
 const QA: i32 = 255;
 const QB: i32 = 64;
@@ -36,6 +41,11 @@ struct Network {
 
 #[cfg(target_endian = "big")]
 compile_error!("the network is stored with the lowest byte first");
+
+const _: () = assert!(
+    include_bytes!("network.bin").len() == size_of::<Network>(),
+    "HIDDEN in src/network.rs does not fit the size of src/network.bin",
+);
 
 // Safety: every field is an i16, for which any bytes are valid, and the compiler checks
 // that the sizes are equal.
@@ -178,36 +188,73 @@ fast! {
         side: usize,
         to: &mut Values,
     ) {
-        *to = *from;
-        for inputs in added {
-            let weights = &NETWORK.inputs[inputs[side] as usize];
-            for i in 0..HIDDEN {
-                to[i] += weights[i];
+        // One block after the other, so that the values stay in registers until all pieces
+        // are handled. This is much faster for the larger networks.
+        for (block, to) in to.as_chunks_mut::<BLOCK>().0.iter_mut().enumerate() {
+            let mut values = from.as_chunks::<BLOCK>().0[block];
+            for inputs in added {
+                let weights = &NETWORK.inputs[inputs[side] as usize].as_chunks::<BLOCK>().0[block];
+                for i in 0..BLOCK {
+                    values[i] += weights[i];
+                }
             }
-        }
-        for inputs in removed {
-            let weights = &NETWORK.inputs[inputs[side] as usize];
-            for i in 0..HIDDEN {
-                to[i] -= weights[i];
+            for inputs in removed {
+                let weights = &NETWORK.inputs[inputs[side] as usize].as_chunks::<BLOCK>().0[block];
+                for i in 0..BLOCK {
+                    values[i] -= weights[i];
+                }
             }
+            *to = values;
         }
     }
 }
 
-fast! {
-    /// Limits each hidden value to 0..=QA, squares it and multiplies by its weight. The
-    /// total fits in an i32, because the output weights are at most 127.
-    fn output(us: &Values, them: &Values) -> i32 {
-        let mut sum = 0;
-        for (values, weights) in [us, them].into_iter().zip(&NETWORK.outputs) {
-            for i in 0..HIDDEN {
-                let value = values[i].clamp(0, QA as i16);
-                // At most 255 * 127, so it fits in an i16, which is faster.
-                sum += (value * weights[i]) as i32 * value as i32;
-            }
-        }
-        sum
+/// Limits each hidden value to 0..=QA, squares it and multiplies by its weight. The
+/// test `numbers_stay_in_range` checks that the total fits in an i32.
+fn output(us: &Values, them: &Values) -> i32 {
+    #[cfg(target_arch = "x86_64")]
+    if is_x86_feature_detected!("avx2") {
+        // Safety: the processor has AVX2.
+        return unsafe { output_avx2(us, them) };
     }
+    output_plain(us, them)
+}
+
+fn output_plain(us: &Values, them: &Values) -> i32 {
+    let mut sum = 0;
+    for (values, weights) in [us, them].into_iter().zip(&NETWORK.outputs) {
+        for i in 0..HIDDEN {
+            let value = values[i].clamp(0, QA as i16);
+            // At most 255 * 127, so it fits in an i16, which is faster.
+            sum += (value * weights[i]) as i32 * value as i32;
+        }
+    }
+    sum
+}
+
+/// The same as `output_plain`, for which the compiler handles only 8 numbers at a time.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+fn output_avx2(us: &Values, them: &Values) -> i32 {
+    use std::arch::x86_64::*;
+    let zero = _mm256_setzero_si256();
+    let one = _mm256_set1_epi16(QA as i16);
+    let mut sums = zero;
+    for (values, weights) in [us, them].into_iter().zip(&NETWORK.outputs) {
+        for (values, weights) in values.as_chunks::<16>().0.iter().zip(weights.as_chunks::<16>().0) {
+            // Safety: both are 16 numbers of 2 bytes, and need no alignment.
+            let (values, weights) = unsafe {
+                (_mm256_loadu_si256(values.as_ptr().cast()), _mm256_loadu_si256(weights.as_ptr().cast()))
+            };
+            let values = _mm256_min_epi16(_mm256_max_epi16(values, zero), one);
+            let products = _mm256_mullo_epi16(values, weights);
+            // Multiplies again, and adds the results in pairs.
+            sums = _mm256_add_epi32(sums, _mm256_madd_epi16(products, values));
+        }
+    }
+    // Safety: any bytes are valid numbers.
+    let sums: [i32; 8] = unsafe { std::mem::transmute(sums) };
+    sums.iter().sum()
 }
 
 #[cfg(test)]
@@ -266,13 +313,35 @@ mod tests {
     }
 
     #[test]
+    fn plain_and_avx2_give_the_same_output() {
+        let mut evaluator = Evaluator::new(0);
+        for board in puzzles() {
+            evaluator.evaluate(&board, 0);
+            let [white, black] = &evaluator.plies[0].values;
+            assert_eq!(output(white, black), output_plain(white, black), "{board}");
+        }
+        for value in [i16::MIN, -1, 0, 1, 254, 255, 256, i16::MAX] {
+            let values = std::array::from_fn(|i| if i % 3 == 0 { 255 } else { value });
+            assert_eq!(output(&values, &values), output_plain(&values, &values), "{value}");
+        }
+    }
+
+    #[test]
     fn numbers_stay_in_range() {
-        // The output weights allow the short multiplication and sum in `output`.
-        assert!(NETWORK.outputs.as_flattened().iter().all(|w| w.abs() <= 127));
-        // No 32 pieces can make a hidden value too large for an i16.
+        // The output weights allow the short multiplication in `output`.
+        let weights = NETWORK.outputs.as_flattened();
+        assert!(weights.iter().all(|w| (-127..=127).contains(w)));
+        // The sum is largest if the values are QA where the weight is positive and 0
+        // elsewhere, and smallest the other way around. Any part of it is in between.
+        for sign in [1, -1] {
+            let total: i64 = weights.iter().map(|&w| (sign * w as i64).max(0)).sum();
+            assert!(total * (QA * QA) as i64 <= i32::MAX as i64);
+        }
+        // No 32 pieces can make a hidden value too large for an i16, also when up to 31
+        // others are added before they are removed.
         for i in 0..HIDDEN {
             let largest = NETWORK.inputs.iter().map(|w| (w[i] as i32).abs()).max().unwrap();
-            assert!(32 * largest + (NETWORK.biases[i] as i32).abs() <= i16::MAX as i32);
+            assert!(63 * largest + (NETWORK.biases[i] as i32).abs() <= i16::MAX as i32);
         }
     }
 }
