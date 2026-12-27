@@ -43,10 +43,13 @@ impl Game {
 }
 
 /// Calls `visit` for every game, one at a time, so the input can be larger than the memory.
-pub fn read_games(input: impl BufRead, mut visit: impl FnMut(&Game)) -> io::Result<()> {
+/// Bytes that are not text, as in a damaged file, only spoil their own line.
+pub fn read_games(mut input: impl BufRead, mut visit: impl FnMut(&Game)) -> io::Result<()> {
     let mut game = Game::default();
-    for line in input.lines() {
-        let line = line?;
+    let mut bytes = Vec::new();
+    while input.read_until(b'\n', &mut bytes)? > 0 {
+        let line = String::from_utf8_lossy(&bytes);
+        let line = line.trim_end_matches(['\r', '\n']);
         if line.starts_with('[') && line.ends_with(']') {
             // A tag after movetext starts the next game.
             if !game.movetext.trim().is_empty() {
@@ -57,9 +60,10 @@ pub fn read_games(input: impl BufRead, mut visit: impl FnMut(&Game)) -> io::Resu
                 game.tags.insert(name.to_owned(), value.trim_matches('"').to_owned());
             }
         } else {
-            game.movetext += &line;
+            game.movetext += line;
             game.movetext.push(' ');
         }
+        bytes.clear();
     }
     if !game.movetext.trim().is_empty() {
         visit(&game);
@@ -102,5 +106,15 @@ mod tests {
         assert_eq!(games.len(), 2);
         assert_eq!(games[0], ("A B".into(), true, true, "e4 c5 Nf3".into()));
         assert_eq!(games[1], ("C".into(), false, false, "d4".into()));
+    }
+
+    #[test]
+    fn invalid_text_only_spoils_its_line() {
+        let pgn = b"[White \"\xff\"]\r\n\r\n1. e4 *\r\n\r\n[White \"B\"]\n\n1. d4 *\n\n[White \"C\xc3";
+        let mut games = Vec::new();
+        let mut visit = |game: &Game| games.push((game.tag("White").to_owned(), game.moves()));
+        read_games(&pgn[..], &mut visit).unwrap();
+        assert_eq!(games[0].1, ["e4"]);
+        assert_eq!(games[1], ("B".to_owned(), vec!["d4".to_owned()]));
     }
 }

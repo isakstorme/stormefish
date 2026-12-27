@@ -44,7 +44,8 @@ values for each side, trained only on games Stormefish played against itself
 
 ## Build and test
 
-You need Git and [Rust](https://rustup.rs) 1.86 or newer.
+You need Git and [Rust](https://rustup.rs) 1.86 or newer (1.89 for the tests
+and the book builder).
 
 ```sh
 git clone https://github.com/isakstorme/stormefish

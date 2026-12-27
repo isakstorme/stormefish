@@ -186,8 +186,8 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       - *Positions:* start from the first position. For Stormefish's turns, follow its
         best moves; for the opponent's, the moves played most often in the Lichess
         database, so that no time goes to positions that never happen.
-      - *Search:* long, such as 30 seconds a position. That is about 4,800 positions
-        in 10 hours with 4 searches at a time.
+      - *Search:* long, such as 30 seconds a position. Scoring the other good moves
+        doubles that, so 5,000 positions take about 20 hours with 4 searches at a time.
       - *Choice:* save the scores, and pick at random among moves that are almost as
         good as the best, so that opponents cannot repeat a won game.
       - *File:* separate from `book/stormeman.book`, whose weights are game counts,

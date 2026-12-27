@@ -26,7 +26,7 @@
 //! searched next: whenever it stops, the book has the positions that matter most.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::fs::{File, OpenOptions};
+use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{self, BufWriter, Read, Write};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
@@ -123,6 +123,11 @@ impl Building {
         let header = format!("{FORMAT}\n# {settings}\n");
         let mut file =
             OpenOptions::new().read(true).append(true).create(true).open(path)?;
+        // Two builders would save the same positions. The lock ends with the program.
+        file.try_lock().map_err(|e| match e {
+            TryLockError::WouldBlock => format!("{path} is in use by another build_book"),
+            TryLockError::Error(e) => format!("cannot lock {path}: {e}"),
+        })?;
         let mut text = String::new();
         file.read_to_string(&mut text)?;
         if text.is_empty() {
@@ -148,9 +153,10 @@ impl Building {
 
     /// The most likely position that is still to be searched, with its probability.
     ///
-    /// This walks through the whole book every time. That takes milliseconds, a search takes
-    /// seconds, and so the probabilities are always right: when a second way to a position
-    /// is found, everything after it becomes more likely too.
+    /// This walks through the whole book every time, so the probabilities are always right:
+    /// when a second way to a position is found, everything after it becomes more likely too.
+    /// It can take a few tenths of a second in a book of thousands of positions, which is
+    /// little next to a search of many seconds.
     fn next(&self) -> Option<(f64, Position)> {
         let mut waiting: BTreeMap<String, (f64, Position)> = BTreeMap::new();
         let add = |to: &mut BTreeMap<String, (f64, Position)>, chance: f64, board: Position| {
@@ -228,28 +234,37 @@ fn work(
 ///
 /// Each score is that of a full search, unlike what the first search knows about the other
 /// moves: only that they are not better. The scores are comparable since all come from the
-/// same depth. A move that cannot be searched that deep in the same time is left out.
+/// same depth. A move that cannot be searched that deep within `limits` is left out. A depth
+/// that was not finished does not count, since its best move has no score yet.
 fn search_moves(
     searcher: &mut Searcher,
     board: &Position,
-    time: Duration,
+    mut limits: Limits,
     max_moves: usize,
     margin: i32,
 ) -> Scored {
     // Then the result does not depend on the positions searched before.
     searcher.new_game();
     searcher.excluded.clear();
-    let mut limits = Limits { movetime: Some(time), ..Default::default() };
     let mut moves = Scored::new();
     while moves.len() < max_moves {
-        let Some((mv, score)) = searcher.search(board, &[], &limits) else { break };
-        let depth = searcher.depth();
+        if searcher.search(board, &[], &limits).is_none() {
+            break;
+        }
+        let Some((depth, mv, score)) = searcher.finished() else {
+            if moves.is_empty() {
+                // Not even one depth in this time, so take what it needs.
+                limits = Limits { depth: Some(1), ..Default::default() };
+                continue;
+            }
+            break;
+        };
         if limits.depth.is_some_and(|wanted| depth < wanted)
             || moves.iter().any(|&(_, better)| score < better - margin)
         {
             break;
         }
-        limits.depth = Some(depth.max(1));
+        limits.depth = Some(depth);
         moves.push((mv, score));
         searcher.excluded.push(mv);
     }
@@ -324,9 +339,10 @@ fn search(args: &[String]) -> Result<(), Error> {
                 .stack_size(32 << 20)
                 .spawn_scoped(scope, || {
                     let mut searcher = Searcher::new(hash, Arc::default());
-                    let time = Duration::from_millis(ms);
+                    let time = Some(Duration::from_millis(ms));
+                    let limits = Limits { movetime: time, ..Default::default() };
                     let result = work(&building, &changed, total, |board| {
-                        search_moves(&mut searcher, board, time, moves, margin)
+                        search_moves(&mut searcher, board, limits.clone(), moves, margin)
                     });
                     if let Err(e) = result {
                         eprintln!("cannot write {path}: {e}");
@@ -464,12 +480,49 @@ mod tests {
     }
 
     #[test]
+    fn two_builders_cannot_share_a_book() {
+        let path = temporary("lock");
+        let first = Building::open(&path, "test", opponent()).unwrap();
+        let second = Building::open(&path, "test", opponent()).err().unwrap();
+        assert!(second.to_string().contains("in use"), "{second}");
+        drop(first);
+        assert!(Building::open(&path, "test", opponent()).is_ok());
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn scores_belong_to_their_moves() {
+        let fen = "r1bq1rk1/p2nbppp/1p2pn2/2pp4/3P1B2/2PBPN2/PP1N1PPP/R2Q1RK1 w - - 0 1";
+        let board = fen.parse().unwrap();
+        let mut searcher = Searcher::new(8, Arc::default());
+        // The best move of every depth, which is the same every time.
+        let by_depth: Vec<Scored> = (1..=12)
+            .map(|depth| {
+                let limits = Limits { depth: Some(depth), ..Default::default() };
+                search_moves(&mut searcher, &board, limits, 1, 10)
+            })
+            .collect();
+        // Stopping in the middle of a depth gives one of them.
+        let mut cut_short = 0;
+        for nodes in (1..=40).map(|n| n * 1000).chain([1]) {
+            let limits = Limits { nodes: Some(nodes), ..Default::default() };
+            let moves = search_moves(&mut searcher, &board, limits.clone(), 1, 10);
+            assert!(by_depth.contains(&moves), "{nodes} nodes: {moves:?}");
+            searcher.new_game();
+            searcher.excluded.clear();
+            cut_short += (searcher.search(&board, &[], &limits) != Some(moves[0])) as u32;
+        }
+        assert!(cut_short > 0, "the test needs a depth that was stopped after a new best move");
+    }
+
+    #[test]
     fn saves_moves_that_are_almost_as_good() {
         let mut searcher = Searcher::new(8, Arc::default());
         let mut search = |fen: &str, max_moves, margin| {
             // Long enough for the few depths that a mate or a queen needs.
-            let time = Duration::from_millis(100);
-            search_moves(&mut searcher, &fen.parse().unwrap(), time, max_moves, margin)
+            let limits =
+                Limits { movetime: Some(Duration::from_millis(100)), ..Default::default() };
+            search_moves(&mut searcher, &fen.parse().unwrap(), limits, max_moves, margin)
         };
         // Only one move wins the queen.
         let moves = search("3qk3/8/8/8/8/8/8/3RK3 w - - 0 1", 3, 50);
