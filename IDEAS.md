@@ -146,9 +146,12 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       Data that already exists: the larger network is trained on positions from
       Stormefish's own games first. The user decided on 2026-12-27 to go on soon after
       that with the open data of Leela Chess Zero (<https://lczero.org/>), which the
-      engine Cinder trains on with bullet. Its README gives the licence as the Open
-      Database License. Check that, the format and which part to use first, credit the
-      source, and compare both networks in a match.
+      engine Cinder trains on with bullet. Its licence is
+      the Open Database License (<https://storage.lczero.org/files/training_data/LICENSE.txt>).
+      As read on 2026-12-27 (not legal advice): the engine stays MIT, a network made from it
+      needs a notice that names the data and its licence, and the scripts that convert or
+      select positions must be public. Decide on the format and which part to use, and
+      compare both networks in a match.
 
       After that, larger inputs, each tested on its own:
       - *King position:* the network now sees a piece on a square the same way wherever
