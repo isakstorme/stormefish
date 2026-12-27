@@ -104,8 +104,10 @@ release (not legal advice):
 
 ## Put a network in the engine
 
-1. Copy the file, such as `second-256.bin`, to `src/network.bin`.
-2. Set `HIDDEN` in `src/network.rs` to its size. If they do not fit, the engine does not
+1. Copy the file, such as `second-256.bin`, to `src/network.bin`. One trained only on
+   Stormefish's own games goes to `src/network-own-games.bin`, for the build with
+   `--features own-games`.
+2. In `src/network.rs`, set `HIDDEN` to its size, next to the name of the file. If they do not fit, the engine does not
    compile, and says so.
 3. Replace the scores in the test `known_scores` in `src/network.rs` with those that
    `train.sh` printed at the end. This also prints them, without a graphics card:
@@ -113,7 +115,7 @@ release (not legal advice):
    ```
    cargo run --release --manifest-path training/trainer/Cargo.toml -- scores src/network.bin
    ```
-4. Run `cargo test --release --locked`. It checks that no number can overflow with the
+4. Run `cargo test --release --locked`, also with `--features own-games`. It checks that no number can overflow with the
    weights of this network.
 5. Write the network in the log below, and its size in `README.md` and `OVERVIEW.md`.
 

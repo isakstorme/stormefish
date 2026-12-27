@@ -45,7 +45,6 @@ const USAGE: &str = "usage: build_book count <moves.txt> [min rating] [plies] [m
                   [moves=3] [margin=10] [share=0.02] [games=10]";
 /// The book ends here, also when pieces go back and forth.
 const MAX_PLIES: usize = 60;
-const NETWORK: &[u8] = include_bytes!("../src/network.bin");
 
 type Error = Box<dyn std::error::Error>;
 type Scored = Vec<(Move, i32)>;
@@ -324,7 +323,7 @@ fn search(args: &[String]) -> Result<(), Error> {
     }
     // What the scores and the choice of moves depend on. The network is named by a checksum
     // (FNV-1a), since a new one does not always get a new version number.
-    let network = NETWORK
+    let network = stormefish::network::FILE
         .iter()
         .fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
     let version = env!("CARGO_PKG_VERSION");
