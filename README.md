@@ -244,7 +244,7 @@ scripts/cloud_test.sh --quick               # the options are those of test_chan
 scripts/cloud_test.sh --result <run>        # wait for the result and print it
 ```
 
-It needs the [GitHub CLI](https://cli.github.com/) (`gh`). A match is split over 20 jobs
+It needs the [GitHub CLI](https://cli.github.com/) (`gh`). A match is split over 18 jobs
 and played in rounds of 1,000 to 4,000 games. After each round the results are added up,
 and it stops when the result is clear or after 20,000 games. The Actions tab on GitHub
 shows the result after each round. If an engine crashes, the whole test fails.

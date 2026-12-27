@@ -1,7 +1,8 @@
 # Plays two versions of Stormefish against each other on GitHub's computers, until
 # SPRT gives a clear result. Start it with scripts/cloud_test.sh.
 #
-# The match is played in rounds of up to 20 jobs, and stops after the round in which
+# The match is played in rounds of 18 jobs. GitHub runs at most 20 at a time, so this
+# leaves room for the tests of pull requests (test.yml). It stops after the round in which
 # the result is clear. One match runs at a time; GitHub keeps one more waiting, and
 # starting a third cancels the one that waits.
 #
@@ -40,7 +41,7 @@ jobs:
       TIME: ${{ inputs.time || '1+0.01' }}
       ELO0: ${{ inputs.elo0 || '0' }}
       ELO1: ${{ inputs.elo1 || '10' }}
-      JOBS: ${{ inputs.id && '20' || '4' }}
+      JOBS: ${{ inputs.id && '18' || '4' }}
     outputs:
       jobs: ${{ steps.plan.outputs.jobs }}
       next: ${{ steps.plan.outputs.next }}

@@ -22,7 +22,7 @@ permissions:
 jobs:
   play:
     runs-on: ubuntu-24.04
-    timeout-minutes: 240 # 200 games at 20+0.2 take about 100 minutes
+    timeout-minutes: 240 # 224 games at 20+0.2 take about 2 hours
     strategy:
       matrix:
         job: ${{ fromJSON(inputs.jobs) }}
