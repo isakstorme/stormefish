@@ -10,6 +10,7 @@ use std::time::Duration;
 use crate::book::Book;
 use crate::position::Position;
 use crate::search::Searcher;
+use crate::searched_book::SearchedBook;
 use crate::time::Limits;
 use crate::types::Color;
 
@@ -23,6 +24,8 @@ struct Engine {
     worker: Option<JoinHandle<()>>,
     book: Book,
     own_book: bool,
+    /// From the option `BookFile`, and not there by default.
+    searched_book: Option<SearchedBook>,
     /// Whether "out of book" has been printed this game.
     left_book: bool,
     overhead: Duration,
@@ -41,6 +44,7 @@ pub fn run() {
         worker: None,
         book: Book::embedded(),
         own_book: true,
+        searched_book: None,
         left_book: false,
         overhead: Duration::from_millis(DEFAULT_OVERHEAD_MS),
         board: Position::default(),
@@ -56,6 +60,7 @@ pub fn run() {
                 println!("option name Hash type spin default {DEFAULT_HASH_MB} min 1 max 4096");
                 println!("option name Threads type spin default 1 min 1 max {MAX_THREADS}");
                 println!("option name OwnBook type check default true");
+                println!("option name BookFile type string default <empty>");
                 println!(
                     "option name Move Overhead type spin default {DEFAULT_OVERHEAD_MS} min 0 max 5000"
                 );
@@ -115,12 +120,29 @@ impl Engine {
                 }
             }
             "ownbook" => self.own_book = value.eq_ignore_ascii_case("true"),
+            "bookfile" => self.load_book(&value),
             "move overhead" => {
                 if let Ok(ms) = value.parse::<u64>() {
                     self.overhead = Duration::from_millis(ms.min(5000));
                 }
             }
             _ => println!("info string unknown option {name}"),
+        }
+    }
+
+    /// Loads the book of searched positions. Without a usable file, the engine plays on
+    /// without it.
+    fn load_book(&mut self, path: &str) {
+        self.searched_book = None;
+        if matches!(path, "" | "<empty>") {
+            return;
+        }
+        match SearchedBook::load(path) {
+            Ok(book) => {
+                println!("info string BookFile {path}: {} positions", book.len());
+                self.searched_book = Some(book);
+            }
+            Err(e) => println!("info string BookFile {path} is not used: {e}"),
         }
     }
 
@@ -166,9 +188,16 @@ impl Engine {
         };
         let infinite = words.contains(&"infinite");
 
-        // Use the book when playing, not when analysing to a fixed depth.
-        let playing = limits.clock.is_some() || limits.movetime.is_some();
-        if self.own_book && playing && !infinite {
+        // Use the books when playing, not when analysing to a fixed depth.
+        let playing = (limits.clock.is_some() || limits.movetime.is_some()) && !infinite;
+        if let Some(book) = self.searched_book.as_ref().filter(|_| playing) {
+            if let Some((mv, score)) = book.pick(&self.board, &self.game) {
+                println!("info string book move, score {score}");
+                println!("bestmove {mv}");
+                return;
+            }
+        }
+        if self.own_book && playing {
             if let Some(mv) = self.book.pick(&self.board) {
                 println!("info string book move");
                 println!("bestmove {mv}");
@@ -176,7 +205,7 @@ impl Engine {
             }
         }
         // Announce the first move after leaving the book, once per game.
-        let announce = self.own_book && playing && !infinite && !self.left_book;
+        let announce = (self.own_book || self.searched_book.is_some()) && playing && !self.left_book;
         self.left_book |= announce;
 
         self.stop.store(false, Ordering::Relaxed);

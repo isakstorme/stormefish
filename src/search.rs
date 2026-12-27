@@ -105,6 +105,10 @@ pub struct Searcher {
     root_best: Option<Move>,
     /// Nodes this search spent on each move in the root position.
     root_nodes: Vec<(Move, u64)>,
+    /// The last depth that was searched to the end.
+    depth: i32,
+    /// Moves that may not be played in the root position, to find the best of the others.
+    pub excluded: Vec<Move>,
     /// Print UCI `info` lines while searching.
     pub verbose: bool,
 }
@@ -131,6 +135,8 @@ impl Searcher {
             deadline: None,
             root_best: None,
             root_nodes: Vec::new(),
+            depth: 0,
+            excluded: Vec::new(),
             verbose: false,
         }
     }
@@ -173,8 +179,14 @@ impl Searcher {
         self.nodes
     }
 
+    /// The depth of the last search, which its score comes from.
+    pub fn depth(&self) -> i32 {
+        self.depth
+    }
+
     /// Finds the best move. `game` holds the hash of every earlier
-    /// position in the game. Returns `None` only if there are no legal moves.
+    /// position in the game. Returns `None` only if there are no moves to
+    /// choose from.
     pub fn search(&mut self, board: &Position, game: &[u64], limits: &Limits) -> Option<(Move, i32)> {
         if self.helpers.is_empty() {
             return self.search_alone(board, game, limits);
@@ -202,6 +214,7 @@ impl Searcher {
         self.deadline = hard.map(|t| start + t);
         self.node_limit = limits.nodes.unwrap_or(u64::MAX);
         self.nodes = 0;
+        self.depth = 0;
         self.stopped = false;
         self.path = game.to_vec();
         self.moves.clear();
@@ -215,7 +228,8 @@ impl Searcher {
         }
         self.played = [None; MAX_PLY + 1];
 
-        let legal = board.legal_moves();
+        let mut legal = board.legal_moves();
+        legal.retain(|mv| !self.excluded.contains(mv));
         let mut best = *legal.first()?;
         self.root_nodes = legal.iter().map(|&mv| (mv, 0)).collect();
         let mut score = 0;
@@ -252,6 +266,7 @@ impl Searcher {
                 break;
             }
             score = value;
+            self.depth = depth;
             if self.verbose {
                 self.report(board, depth, score, start.elapsed());
             }
@@ -364,7 +379,12 @@ impl Searcher {
         }
 
         let pv_node = beta - alpha > 1;
-        let key = board.hash();
+        let mut key = board.hash();
+        if ply == 0 {
+            // Without some of its moves, this is another position to the table. Otherwise
+            // the best remaining move would not be searched first.
+            key ^= (self.excluded.len() as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        }
         let mut tt_move = None;
         if let Some(entry) = self.tt.load(key) {
             tt_move = entry.mv;
@@ -431,6 +451,9 @@ impl Searcher {
         // after them, and take them off again.
         let first = self.moves.len();
         board.generate_moves(|set| self.moves.extend(set.moves().map(|mv| (0, mv))));
+        if ply == 0 && !self.excluded.is_empty() {
+            self.moves.retain(|(_, mv)| !self.excluded.contains(mv));
+        }
         let end = self.moves.len();
         if first == end {
             return if in_check { ply as i32 - MATE } else { 0 };
@@ -944,6 +967,26 @@ mod tests {
         let order = [0, 1, 2].map(|i| pick(&mut moves, i));
         assert_eq!(order.map(|(_, mv)| mv.to_string()), ["e2f3", "a1b1", "d1d5"]);
         assert!(order[0].0 > CAPTURE && order[2].0 < 0);
+    }
+
+    #[test]
+    fn excluded_moves_are_left_out() {
+        // Two rook moves give mate.
+        let board: Position = "6k1/5ppp/8/8/8/8/8/RR4K1 w - - 0 1".parse().unwrap();
+        let mut s = Searcher::new(1, Arc::default());
+        let limits = Limits { depth: Some(5), ..Default::default() };
+        let mut found = Vec::new();
+        for _ in 0..3 {
+            let (mv, score) = s.search(&board, &[], &limits).unwrap();
+            assert_eq!(s.depth(), 5);
+            found.push((mv.to_string(), score == MATE - 1));
+            s.excluded.push(mv);
+        }
+        found[..2].sort();
+        assert_eq!(found[..2], [("a1a8".to_string(), true), ("b1b8".to_string(), true)]);
+        assert!(!found[2].1);
+        s.excluded = board.legal_moves();
+        assert!(s.search(&board, &[], &limits).is_none());
     }
 
     #[test]

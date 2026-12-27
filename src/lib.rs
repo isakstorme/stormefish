@@ -10,6 +10,7 @@ pub mod pgn;
 pub mod position;
 pub mod san;
 pub mod search;
+pub mod searched_book;
 pub mod time;
 mod tt;
 pub mod types;
