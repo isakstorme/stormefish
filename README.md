@@ -40,7 +40,8 @@ each idea, and [OVERVIEW.md](OVERVIEW.md) describes how the code does it.
 
 **Evaluation:** an [NNUE](https://www.chessprogramming.org/NNUE) network with 512 hidden
 values for each side, trained on open data from games of Leela Chess Zero
-([how it was trained](training/README.md)).
+([how it was trained](training/README.md)). A second, weaker network has learned only from
+games Stormefish played against itself: see [Build and test](#build-and-test).
 
 ## Build and test
 
@@ -55,6 +56,15 @@ cargo test --release
 ```
 
 GitHub also runs the tests on every pull request.
+
+To use the network trained only on Stormefish's own games, build with:
+
+```sh
+cargo build --release --features own-games
+```
+
+It then calls itself "Stormefish <version> own games". Both builds write the same file, so
+the last one counts. The search is the same.
 
 ## Play against it
 
@@ -385,6 +395,7 @@ This uses every thread and makes about 3 million positions an hour on a laptop w
 | `src/tt.rs` | Transposition table |
 | `src/network.rs` | Position evaluation with a neural network |
 | `src/network.bin` | The network's weights |
+| `src/network-own-games.bin` | The same for the build with `--features own-games` |
 | `src/eval.rs` | The hand-written evaluation used before, and piece values |
 | `src/book.rs` | Opening book lookup |
 | `src/searched_book.rs` | Lookup in a book of positions searched in advance |

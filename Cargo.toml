@@ -3,6 +3,10 @@ name = "stormefish"
 version = "4.1.0"
 edition = "2024"
 
+[features]
+# Use the network trained only on Stormefish's own games, instead of the strongest one.
+own-games = []
+
 # Only to check our own move generator against.
 [dev-dependencies]
 cozy-chess = { version = "0.3.4", features = ["std"] }

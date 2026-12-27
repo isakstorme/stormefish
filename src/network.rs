@@ -1,4 +1,5 @@
-//! Evaluation with a neural network (NNUE), trained on Stormefish's own games.
+//! Evaluation with a neural network (NNUE), trained on games of Leela Chess Zero, or only on
+//! Stormefish's own games if built with `--features own-games`.
 //!
 //! The network is (768 -> HIDDEN)x2 -> 1. An input is one if a certain piece stands on a
 //! certain square. The hidden values are the sums of the weights of those inputs, and
@@ -13,18 +14,36 @@ use crate::bitboard::BitBoard;
 use crate::position::Position;
 use crate::types::{Color, Piece, Square};
 
-/// The number of hidden values, for each side. For a network of another size, change this
-/// and replace network.bin: see training/README.md.
-const HIDDEN: usize = 512;
+/// The file with the weights, and what belongs to it.
+#[cfg(not(feature = "own-games"))]
+#[macro_use]
+mod chosen {
+    macro_rules! network_file { () => { "network.bin" }; }
+    /// The number of hidden values, for each side. For a network of another size, change
+    /// this and replace the file: see training/README.md.
+    pub const HIDDEN: usize = 512;
+    /// Converts the output to centipawns. Training used 400, but this network then gives
+    /// about twice the scores of the first ones, for which the search has its margins.
+    pub const SCALE: i64 = 190;
+}
+#[cfg(feature = "own-games")]
+#[macro_use]
+mod chosen {
+    macro_rules! network_file { () => { "network-own-games.bin" }; }
+    pub const HIDDEN: usize = 128;
+    pub const SCALE: i64 = 400;
+}
+use chosen::{HIDDEN, SCALE};
+
+/// The file as it is, to tell networks apart.
+pub const FILE: &[u8] = include_bytes!(network_file!());
+
 /// So many hidden values are updated at once: with AVX2, they fit in half the registers.
 const BLOCK: usize = 128;
 const _: () = assert!(HIDDEN % BLOCK == 0, "HIDDEN must be a multiple of BLOCK");
 /// One is this number in the hidden values and in the output weights.
 const QA: i32 = 255;
 const QB: i32 = 64;
-/// Converts the output to centipawns. Training used 400, but this network then gives
-/// about twice the scores of the first ones, for which the search has its margins.
-const SCALE: i64 = 190;
 /// Keeps scores away from those that mean mate.
 pub(crate) const MAX_SCORE: i64 = 20_000;
 
@@ -44,13 +63,13 @@ struct Network {
 compile_error!("the network is stored with the lowest byte first");
 
 const _: () = assert!(
-    include_bytes!("network.bin").len() == size_of::<Network>(),
-    "HIDDEN in src/network.rs does not fit the size of src/network.bin",
+    FILE.len() == size_of::<Network>(),
+    "HIDDEN in src/network.rs does not fit the size of the network's file",
 );
 
 // Safety: every field is an i16, for which any bytes are valid, and the compiler checks
 // that the sizes are equal.
-static NETWORK: Network = unsafe { std::mem::transmute(*include_bytes!("network.bin")) };
+static NETWORK: Network = unsafe { std::mem::transmute(*include_bytes!(network_file!())) };
 
 /// The hidden values of a position.
 #[derive(Clone)]
@@ -303,12 +322,13 @@ mod tests {
     /// Computed from the trainer's file by a separate program.
     #[test]
     fn known_scores() {
-        for (fen, score) in [
-            ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 55),
-            ("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 1790),
-            ("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1", -1691),
-            ("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1", 30),
+        for (fen, normal, own_games) in [
+            ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 55, 41),
+            ("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 1790, 1278),
+            ("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1", -1691, -1192),
+            ("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1", 30, 46),
         ] {
+            let score = if cfg!(feature = "own-games") { own_games } else { normal };
             assert_eq!(Evaluator::new(0).evaluate(&fen.parse().unwrap(), 0), score, "{fen}");
         }
     }

@@ -31,3 +31,12 @@ jobs:
           set -o pipefail
           cargo run --release --locked --quiet --bin stormefish -- bench | tee bench.txt
           { echo '### Bench'; echo '```'; cat bench.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  own-games:
+    name: cargo test, own games
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - run: cargo test --release --locked --features own-games
