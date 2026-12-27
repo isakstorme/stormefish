@@ -187,6 +187,18 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       Test with a clock (the default): a fixed time per move cannot show any of
       this.
 - [x] **Richer evaluation:** pawn structure, king safety and mobility
+- [ ] **Better transposition table** (`src/tt.rs`): three small changes, each tested on
+      its own:
+      - *What to keep:* a new entry now always replaces the old one. Keep a deeper entry
+        of the same search instead, but let entries from earlier moves in the game go
+        first. Look at a few slots for each key and replace the least useful one. Test
+        with a small `Hash` too, since a full table is where this matters.
+      - *Store the network's score:* a position that comes back is then not evaluated
+        again. An entry uses 42 of its 64 bits, so there is room. If no other scores
+        change, the bench must give the same nodes, only faster.
+      - *Save in the quiescence search:* it reads the table but never writes to it. Its
+        entries have depth 0 and must not push out deeper ones, so do this after the
+        first change.
 - [ ] **Tune the search parameters**, after the neural network, since the margins
       depend on the scale of the evaluation:
       - First test each pruning rule in `src/search.rs` by removing it, one at a time,
