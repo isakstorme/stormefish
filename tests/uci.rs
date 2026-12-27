@@ -68,7 +68,7 @@ fn handshake_lists_options() {
     engine.send("uci");
     let lines = engine.until("uciok");
     assert!(lines.iter().any(|l| l.starts_with("id name Stormefish")));
-    for option in ["Hash", "OwnBook", "Move Overhead"] {
+    for option in ["Hash", "OwnBook", "BookFile", "Move Overhead"] {
         assert!(lines.iter().any(|l| l.starts_with(&format!("option name {option} "))), "{option}");
     }
     engine.send("isready");
@@ -104,6 +104,42 @@ fn uses_the_book_only_when_playing() {
     engine.send("setoption name OwnBook value false");
     let lines = engine.go("startpos", "movetime 50");
     assert!(!lines.iter().any(|l| l.contains("book move")), "{lines:?}");
+}
+
+#[test]
+fn plays_from_a_book_file_only_when_asked() {
+    let path = std::env::temp_dir().join(format!("stormefish-uci-{}", std::process::id()));
+    let start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -";
+    let book = format!("# Stormefish searched book, version 1\n{start}\th2h4:12\n");
+    std::fs::write(&path, &book).unwrap();
+    let option = format!("setoption name BookFile value {}", path.display());
+    let booked = |lines: &[String]| lines.iter().any(|l| l.contains("book move"));
+
+    let mut engine = Engine::start();
+    engine.send("setoption name OwnBook value false");
+    assert!(!booked(&engine.go("startpos", "movetime 50")));
+    engine.send(&option);
+    assert!(engine.until("info string BookFile")[0].ends_with(": 1 positions"));
+    let lines = engine.go("startpos", "wtime 60000 btime 60000");
+    assert_eq!(lines, ["info string book move, score 12", "bestmove h2h4"]);
+    assert!(!booked(&engine.go("startpos", "depth 3")));
+    assert!(!booked(&engine.go("startpos moves h2h4", "movetime 50")));
+    // Back in the first position, where the book would go on repeating.
+    let again = "startpos moves g1f3 g8f6 f3g1 f6g8";
+    assert!(!booked(&engine.go(again, "movetime 50")));
+    engine.send("setoption name BookFile value <empty>");
+    assert!(!booked(&engine.go("startpos", "movetime 50")));
+
+    // A damaged or missing file gives a message, and the engine plays on.
+    std::fs::write(&path, book.replace("h2h4", "h2h5")).unwrap();
+    engine.send(&option);
+    let message = &engine.until("info string BookFile")[0];
+    assert!(message.contains("is not used: line 2: invalid move"), "{message}");
+    assert!(!booked(&engine.go("startpos", "movetime 50")));
+    std::fs::remove_file(&path).unwrap();
+    engine.send(&option);
+    assert!(engine.until("info string BookFile")[0].contains("is not used"));
+    assert!(!booked(&engine.go("startpos", "movetime 50")));
 }
 
 #[test]

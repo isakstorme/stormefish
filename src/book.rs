@@ -48,20 +48,20 @@ impl Book {
         self.positions.is_empty()
     }
 
+    /// The legal book moves in a position, with their weights.
+    pub fn moves(&self, board: &Position) -> Vec<(Move, u64)> {
+        let Some(moves) = self.positions.get(&key(board)) else { return Vec::new() };
+        moves.iter().filter_map(|(mv, w)| Some((board.parse_move(mv)?, *w))).collect()
+    }
+
     /// Picks a book move at random, in proportion to the weights.
     pub fn pick(&self, board: &Position) -> Option<Move> {
-        let moves: Vec<(Move, u64)> = self
-            .positions
-            .get(&key(board))?
-            .iter()
-            .filter_map(|(mv, w)| Some((board.parse_move(mv)?, *w)))
-            .collect();
+        let moves = self.moves(board);
         let total: u64 = moves.iter().map(|m| m.1).sum();
         if total == 0 {
             return None;
         }
-        // RandomState is randomly seeded, which is all the randomness needed here.
-        let mut roll = RandomState::new().hash_one(0u8) % total;
+        let mut roll = random(total);
         moves.into_iter().find_map(|(mv, w)| {
             if roll < w {
                 return Some(mv);
@@ -70,6 +70,12 @@ impl Book {
             None
         })
     }
+}
+
+/// A random number below `end`.
+pub(crate) fn random(end: u64) -> u64 {
+    // RandomState is randomly seeded, which is all the randomness needed here.
+    RandomState::new().hash_one(0u8) % end
 }
 
 /// The first four FEN fields. The en passant square is only there when the capture
