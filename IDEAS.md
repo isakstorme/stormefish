@@ -158,7 +158,13 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
         and the hidden values must be computed again when the king changes area. See
         <https://www.chessprogramming.org/NNUE>.
       - *Attacks:* also tell the network which piece attacks or defends which. A larger
-        step, and slower to update.
+        step, and slower to update. Cinder measured +33 Elo at 40+0.4 for it
+        (<https://github.com/brunocodutra/cinder/pull/1158>).
+      - *Fixed nodes:* also test a new network with a fixed number of nodes per move, such
+        as 25,000, as Cinder does. That separates its quality from its speed.
+      - *More positions first:* with the 36 million positions of the first network, 256 hidden
+        values had the same error on other games as 128, and 512 a larger one (see the log in
+        `training/README.md`).
 
       The bots of the engine Esper, rated about 3000 in bullet, describe 16 king buckets
       with mirroring, attacks, 1024 hidden values and outputs chosen by material in their
