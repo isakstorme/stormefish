@@ -12,7 +12,7 @@ everyday commands, see [README.md](README.md).
 3. Otherwise it starts a search (`src/search.rs`) on a separate thread, with a
    time budget from `src/time.rs`.
 4. The search looks ahead through possible moves and scores the resulting
-   positions with `src/eval.rs`.
+   positions with a neural network (`src/network.rs`).
 5. The best move is printed as `bestmove`.
 
 The board (`src/position.rs`) and the legal move generator (`src/movegen.rs`) use
@@ -92,9 +92,35 @@ Shared by all threads without locks: each entry is packed into one 64-bit word
 and stored next to the key XORed with that word, so an entry that two threads
 wrote at once fails the key check.
 
-### `src/eval.rs`: evaluation
+### `src/network.rs`: evaluation
 
-Scores a position in centipawns from the side to move's point of view. Every
+Scores a position in centipawns from the side to move's point of view, with a small
+neural network (NNUE) in `src/network.bin`. It was trained on 36 million positions
+from Stormefish's own games, to predict a mix of the search's score (70%) and the
+result of the game (30%).
+
+- **Inputs:** 768, one for each piece, colour and square.
+- **Hidden layer:** 128 values, each the sum of the weights of the pieces on the
+  board. They exist twice, as seen by White and by Black.
+- **Output:** the hidden values are limited to 0 to 1 and squared (SCReLU), then
+  multiplied by the output weights and added up.
+
+All of it uses whole numbers. A move changes few pieces, so the hidden values are
+not computed again: the evaluator remembers them for each ply, compares the pieces with
+those of the parent position, and adds and subtracts the weights of what changed. On
+processors with AVX2, found when the program runs, it uses a version of the same code
+that handles 16 numbers at a time.
+
+It beat the hand-written evaluation below by 322 Elo at 5+0.05, and is also faster.
+Tests check that the scores are the same as those of a slow and simple calculation.
+
+### `src/eval.rs`: the evaluation before the network
+
+The search now only uses its piece values, for exchanges and move ordering, and the
+insufficient material check. `examples/match.rs` still uses `evaluate`, to choose
+balanced openings.
+
+It scores a position in centipawns from the side to move's point of view. Every
 term has a middlegame and an endgame value, blended by how much material is left
 (**tapered evaluation**), so for example a passed pawn matters more as pieces
 come off.
@@ -112,7 +138,7 @@ come off.
 | King danger | Penalties for the king's own side: files without pawns on and next to the king's file while the enemy has a rook or queen, enemy pawns close in front of it (less when blocked by ours), squares next to it that are attacked but not defended or attacked twice, and squares from which an enemy piece can safely give check. |
 | Tempo | +10/+5 for the side to move. |
 
-There is no neural network. The king danger weights were fitted to Stockfish's
+The king danger weights were fitted to Stockfish's
 evaluations of 223,000 quiet positions from Lichess games. Fitting to the results of
 the games made them too large, and lost matches. The other values were chosen by hand
 and checked with matches: the extra terms beat the plain tables by about 140 Elo at 100 ms per

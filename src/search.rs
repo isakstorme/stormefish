@@ -5,7 +5,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::bitboard::BitBoard;
-use crate::eval::{PIECE_VALUE, evaluate, insufficient_material};
+use crate::eval::{PIECE_VALUE, insufficient_material};
+use crate::network::Evaluator;
 use crate::position::Position;
 use crate::time::Limits;
 use crate::tt::{Bound, Entry, Table};
@@ -28,6 +29,7 @@ pub struct Searcher {
     killers: [[Option<Move>; 2]; MAX_PLY + 1],
     /// Position hashes of the game so far followed by the current search path.
     path: Vec<u64>,
+    evaluator: Evaluator,
     stop: Arc<AtomicBool>,
     stopped: bool,
     nodes: u64,
@@ -47,6 +49,7 @@ impl Searcher {
             history: [[[0; 64]; 64]; 2],
             killers: [[None; 2]; MAX_PLY + 1],
             path: Vec::new(),
+            evaluator: Evaluator::new(MAX_PLY),
             stop,
             stopped: false,
             nodes: 0,
@@ -245,7 +248,7 @@ impl Searcher {
                 return if mated { ply as i32 - MATE } else { 0 };
             }
             if ply >= MAX_PLY {
-                return evaluate(board);
+                return self.evaluator.evaluate(board, ply);
             }
             alpha = alpha.max(ply as i32 - MATE);
             beta = beta.min(MATE - ply as i32 - 1);
@@ -278,7 +281,7 @@ impl Searcher {
         }
 
         let us = board.side_to_move();
-        let eval = evaluate(board);
+        let eval = self.evaluator.evaluate(board, ply);
         if !pv_node && !in_check && beta.abs() < MATE_BOUND {
             // Razoring: so far behind that only captures could help.
             if depth <= 2 && eval + 250 * depth <= alpha {
@@ -421,7 +424,7 @@ impl Searcher {
         }
         let in_check = !board.checkers().is_empty();
         if ply >= MAX_PLY {
-            return evaluate(board);
+            return self.evaluator.evaluate(board, ply);
         }
         // Any stored result is at least as deep as this search: use it when
         // it is conclusive, and try its move first.
@@ -448,7 +451,7 @@ impl Searcher {
             }
             moves
         } else {
-            best = evaluate(board);
+            best = self.evaluator.evaluate(board, ply);
             if best >= beta {
                 return best;
             }

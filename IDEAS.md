@@ -105,8 +105,9 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
 
 ## Playing strength
 
-- [ ] **Neural network evaluation (NNUE):** probably the largest gain available,
-      a guess of 200 Elo or more. A small network replaces `src/eval.rs` and learns
+- [ ] **Neural network evaluation (NNUE):** the first network gave +322 Elo at
+      5+0.05. Steps 1 to 4 are done; next is step 5. Every trained network is saved in
+      the `networks` release on GitHub. A small network replaces `src/eval.rs` and learns
       from positions with known scores. The cost: nobody can read why it likes a
       move. Its steps, each its own pull request:
       1. *Data:* tens of millions of positions with a score and the result of the
