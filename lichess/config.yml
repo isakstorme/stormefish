@@ -20,7 +20,7 @@ engine:
       move_quality: "best"
   draw_or_resign:
     resign_enabled: false
-    offer_draw_enabled: true
+    offer_draw_enabled: false # never offers or accepts a draw
   uci_options:
     Hash: 256
     OwnBook: false          # no opening book: it chooses its own openings
