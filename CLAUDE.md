@@ -39,6 +39,11 @@ these replace "Commit and push only when asked":
   (most gains are now around 5 Elo). Undecided is not a win. The longer games
   that some changes need are played once for `main-candidate` as a whole, before the
   pull request to `main`.
+- Play the quick test (`--quick`) first, and drop the change if it is rejected. Skip it
+  only for time management, which it cannot measure.
+- Use at most 100 computer hours a day (UTC) on GitHub, all matches together, so that the
+  load stays reasonable for a small project. Check with `scripts/cloud_hours.sh` before
+  each match. At the limit, start no new match until the next day.
 - Only the main session starts or stops the bot, and never during a game.
 - Keep every trained network, also those that lost. Ask before anything that costs money.
 
