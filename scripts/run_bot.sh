@@ -77,5 +77,14 @@ if [[ ${STORMEFISH_MATCHMAKING:-0} == 1 ]]; then
 fi
 LICHESS_BOT_TOKEN=$(<"$token_file")
 export LICHESS_BOT_TOKEN
+# Keep the computer awake until the bot (this process, after exec) has stopped: asleep,
+# it would lose its game on time. In its own session, so that Ctrl-C does not end it
+# while the bot finishes a game.
+if command -v systemd-inhibit >/dev/null; then
+    env -u LICHESS_BOT_TOKEN setsid systemd-inhibit --what=sleep --who=Stormefish \
+        --why="Playing on Lichess" tail --pid=$$ -f /dev/null &
+else
+    echo "Warning: systemd-inhibit not found; the computer may go to sleep during a game." >&2
+fi
 cd lichess-bot
 exec venv/bin/python lichess-bot.py "$@"
