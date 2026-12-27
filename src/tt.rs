@@ -77,6 +77,19 @@ impl Table {
         &self.slots[key as usize & (self.slots.len() - 1)]
     }
 
+    /// Asks the processor to fetch the slot of a key, so that it does not have to wait
+    /// when `load` needs it soon after. It does nothing on other processors.
+    pub fn prefetch(&self, key: u64) {
+        #[cfg(target_arch = "x86_64")]
+        {
+            use std::arch::x86_64::{_MM_HINT_T0, _mm_prefetch};
+            // Safety: a prefetch is only a hint, and the slot is a valid reference.
+            unsafe { _mm_prefetch::<_MM_HINT_T0>(std::ptr::from_ref(self.slot(key)).cast()) };
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        let _ = key;
+    }
+
     pub fn load(&self, key: u64) -> Option<Entry> {
         let slot = self.slot(key);
         let data = slot[1].load(Ordering::Relaxed);

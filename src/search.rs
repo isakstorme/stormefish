@@ -447,6 +447,7 @@ impl Searcher {
             let quiet = !board.is_capture(mv) && mv.promotion.is_none();
             let mut next = board.clone();
             next.play(mv);
+            self.tt.prefetch(next.hash());
             let gives_check = !next.checkers().is_empty();
 
             if quiet && !pv_node && !in_check && !gives_check && best > -MATE_BOUND {
@@ -608,6 +609,7 @@ impl Searcher {
             }
             let mut next = board.clone();
             next.play(mv);
+            self.tt.prefetch(next.hash());
             self.played[ply] = moved(board, mv);
             let s = -self.quiesce(&next, -beta, -alpha, ply + 1);
             if self.stopped {
