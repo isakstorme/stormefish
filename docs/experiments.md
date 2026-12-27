@@ -40,8 +40,7 @@ Largest possible gain first:
 
 ## Tried without a match
 
-Dropped by the coder of `faster-search`, because they did not make the engine faster. All
-kept the same nodes. The computer was busy, so differences of about 1% are uncertain.
+Dropped because they did not make the engine faster. All kept the same nodes. The computer was busy, so differences of about 1% are uncertain.
 
 | Date | Idea | Measured |
 |---|---|---|
@@ -51,3 +50,4 @@ kept the same nodes. The computer was busy, so differences of about 1% are uncer
 | 2026-12-27 | Add and remove the first piece in one pass in the network | 0.7% fewer instructions, not faster |
 | 2026-12-27 | Test for check before playing a move, so that skipped moves are not played | 3.7% fewer instructions, not faster |
 | 2026-12-27 | Keep history and killer moves in local variables | 0.8%, too little |
+| 2026-12-27 | Profile-guided build (`pgo-build`) | 5.7% slower in 32 pairs of bench runs (quartiles -6.7% and -4.0%). Other training runs and compiler settings did not help |
