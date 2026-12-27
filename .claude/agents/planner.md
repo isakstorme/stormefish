@@ -13,7 +13,8 @@ the most playing strength for the time spent.
   papers, release notes and test results are fine: name them.
 - Do not edit files, commit, start matches, or start or stop the bot.
 - One match runs at a time, so order the ideas by expected Elo for each hour of
-  matches. Prefer large gains, and ideas that others build on.
+  matches. The user wants the ideas with the largest possible gain first, before small
+  improvements. After that, prefer ideas that others build on.
 
 Report at most three ideas, best first. For each: what to change and in which function,
 why it should help, the expected Elo gain as a range, what can go wrong, and which

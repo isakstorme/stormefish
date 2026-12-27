@@ -15,6 +15,15 @@ new network wins:
 3. Record both results, and open a pull request to `main`. The user merges, and then
    the tag `v4.1` is made.
 
+## Next
+
+Largest possible gain first:
+
+1. A larger network (256 and 512 hidden values), trained on positions from v4
+2. More positions from the newest version, and output layers chosen by the number of pieces
+3. The numbers in the search, chosen again for the network: margins and reductions
+4. Smaller: the full test of the stricter singular extensions, and the transposition table
+
 ## Results
 
 | Date | Change (branch) | Forecast | Result | Decision |
