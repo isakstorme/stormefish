@@ -25,7 +25,8 @@ env:
   VERSION: ${{ inputs.version || github.sha }}
   GAMES: ${{ inputs.games || '10' }}
   TIME: ${{ inputs.time || '1+0.05' }}
-  PARTS: ${{ inputs.version && '4' || '1' }}
+  # Jobs for each opponent. GitHub runs at most 20 jobs at a time: leave room for tests.
+  PARTS: ${{ inputs.version && '3' || '1' }}
 
 jobs:
   build:

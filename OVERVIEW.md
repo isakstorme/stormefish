@@ -323,7 +323,7 @@ from the base. Builds and logs go in `target/test-change/`, so the
 ### `scripts/cloud_test.sh`: the same on GitHub
 
 Starts `.github/workflows/match.yml`, which builds both engines once and plays rounds
-of 20 jobs (`match-round.yml`). Each job saves its result with `match.rs --save`;
+of 18 jobs (`match-round.yml`). Each job saves its result with `match.rs --save`;
 `scripts/cloud_round.sh` adds up all results with `match.rs total`, and decides whether
 to play another round. SPRT is only checked between rounds, so a match can play some
 more games than needed. A pull request that changes the workflow plays 40 fast games of
@@ -331,7 +331,7 @@ the engine against itself, to check that it still works.
 
 ### `.github/workflows/rating.yml`: rating on the CCRL scale
 
-Builds one version and plays it against the engines in `scripts/opponents.txt`, in four
+Builds one version and plays it against the engines in `scripts/opponents.txt`, in three
 jobs for each. `scripts/get_opponent.sh` downloads an engine and stops if its checksum is
 wrong. `scripts/rating.py` finds the rating at which the expected score against all
 opponents equals the real one, with a 95% interval for the luck in the games. A pull
