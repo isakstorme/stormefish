@@ -153,6 +153,11 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       select positions must be public. Decide on the format and which part to use, and
       compare both networks in a match.
 
+      Two networks in one repository (the user's wish on 2026-12-27): the normal one is
+      trained on Leela's data, for strength, and another only on Stormefish's own games.
+      Everything else is shared. Choose at build time, for example with a Cargo feature
+      `own-games` that also sets the size and scale, and let the tests cover both.
+
       After that, larger inputs, each tested on its own:
       - *King position:* the network now sees a piece on a square the same way wherever
         the king is. With king buckets, the board is divided into areas, and each area
