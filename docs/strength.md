@@ -41,3 +41,17 @@ the ratings above.
 | 4ku-4.0 | 3036 | 129 | 53 | 18 | 77.8% | 3253 |
 
 Estimated CCRL blitz rating: 3209 ± 27
+
+## 2026-12-27, v4, CCRL scale, stronger opponents
+
+The same settings, with opponents closer to v4 (run 52092268089).
+
+| Opponent | Wins | Draws | Losses | Score | Rating |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| leorik-2.4 | 166 | 25 | 9 | 89.2% | 3197 |
+| renegade-0.12.0 | 146 | 45 | 9 | 84.2% | 3226 |
+| 4ku-4.0 | 118 | 66 | 16 | 75.5% | 3232 |
+| simbelmyne-1.10.0 | 84 | 80 | 36 | 62.0% | 3323 |
+| avalanche-2.1.0 | 22 | 68 | 110 | 28.0% | 3227 |
+
+Estimated CCRL blitz rating: 3253 ± 20

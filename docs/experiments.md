@@ -5,9 +5,22 @@ is written before the match. Matches are at 5+0.05 against the branch's base, un
 noted; Elo is with its 95% interval. SPRT asked [0, 10] up to and including continuation
 history, and [0, 5] after that, because two gains in a row landed around 6.
 
+## Next release: v4.1
+
+Small releases, often. When the winners in `main-candidate` add up to about 15 Elo, or a
+new network wins:
+
+1. Play `main-candidate` against `v4` at 20+0.2 with `--sprt 0 5`; it must win.
+2. Set the version to 4.1.0, and play the rating match against other engines.
+3. Record both results, and open a pull request to `main`. The user merges, and then
+   the tag `v4.1` is made.
+
+## Results
+
 | Date | Change (branch) | Forecast | Result | Decision |
 |---|---|---|---|---|
 | 2026-12-27 | Think longer when the best move changes (`time-management`) | - | +6 (+1 to +10), 8,000 games, undecided | Tested further together with the next |
 | 2026-12-27 | The same, and stop early when one move is clear (`stop-when-clear`) | more than +6 | +6 (+1 to +10), 8,000 games, undecided (LLR 1.07) | Stopped: probably a small gain, kept on its branch |
-| 2026-12-27 | Continuation history for ordering quiet moves (`continuation-history`); bench 6.38M to 5.01M nodes | +10 to +30 | running | |
+| 2026-12-27 | Continuation history for ordering quiet moves (`continuation-history`); bench 6.38M to 5.01M nodes | +10 to +30 | +5 (+1 to +9), 12,096 games, undecided (LLR -0.09) | Stopped: tested again with the next |
 | 2026-12-27 | Search less when the position is not improving (`improving`); bench 6.38M to 4.11M nodes | +10 to +30 | not played yet | |
+| 2026-12-27 | Both time management changes and continuation history (`history-and-time`): each measured a small gain above zero | +5 to +15 | running, new games | |
