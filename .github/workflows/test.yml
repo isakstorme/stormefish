@@ -9,9 +9,11 @@ on:
 permissions:
   contents: read
 
+# In a pull request only the newest version matters, so it cancels older runs. Each push
+# to main or main-candidate has a group of its own and is always tested to the end.
 concurrency:
-  group: tests-${{ github.ref }}
-  cancel-in-progress: true # only the newest version matters
+  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
 
 jobs:
   test:
