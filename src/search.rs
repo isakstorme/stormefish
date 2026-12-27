@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use crate::bitboard::BitBoard;
 use crate::eval::{PIECE_VALUE, insufficient_material};
-use crate::network::Evaluator;
+use crate::network::{Evaluator, MAX_SCORE};
 use crate::position::Position;
 use crate::time::{Limits, patience};
 use crate::tt::{Bound, Entry, Table};
@@ -23,6 +23,12 @@ const HISTORY_MAX: i32 = 16_384;
 /// The table move is singular if every other move scores more than this many
 /// centipawns below its table score.
 const SINGULAR_MARGIN: i32 = 80;
+/// The static evaluation is corrected by at most this many centipawns.
+const CORRECTION_MAX: i32 = 64;
+const _: () = assert!(
+    MAX_SCORE as i32 + CORRECTION_MAX < MATE_BOUND,
+    "a corrected evaluation must not look like a mate score",
+);
 
 /// Move ordering: the hash move first, then captures that do not lose material, killer
 /// moves, other quiet moves, and captures that do lose material. This is added to the
@@ -69,6 +75,64 @@ impl Continuation {
     }
 }
 
+/// Correction history: how far the result of the search was from the static evaluation,
+/// on average, by [side to move][pawn structure]. The network makes similar mistakes in
+/// positions with the same pawns. The idea is described on
+/// <https://www.chessprogramming.org/Static_Evaluation_Correction_History>; the numbers
+/// are our own.
+struct Corrections(Vec<[i16; Corrections::SIZE]>);
+
+impl Corrections {
+    /// Pawn structures for each side, a power of two. Two structures can share an entry,
+    /// which is rare and does little harm.
+    const SIZE: usize = 16_384;
+    /// One centipawn is this number in the table, so that small differences count.
+    const UNIT: i32 = 256;
+    /// The weight of a new result is a part of this.
+    const FULL_WEIGHT: i32 = 256;
+
+    fn new() -> Self {
+        Self(vec![[0; Self::SIZE]; 2])
+    }
+
+    fn index(board: &Position) -> (usize, usize) {
+        (board.side_to_move() as usize, board.pawn_hash() as usize % Self::SIZE)
+    }
+
+    /// What to add to the static evaluation, in centipawns.
+    fn get(&self, board: &Position) -> i32 {
+        let (side, pawns) = Self::index(board);
+        self.0[side][pawns] as i32 / Self::UNIT
+    }
+
+    /// Moves the average towards `difference`, the result of a search minus the evaluation
+    /// without correction. A deeper search counts more. The difference is limited, so one
+    /// large surprise cannot decide the average, and the average has the same limit.
+    fn learn(&mut self, board: &Position, difference: i32, depth: i32) {
+        let (side, pawns) = Self::index(board);
+        let average = &mut self.0[side][pawns];
+        let new = difference.clamp(-CORRECTION_MAX, CORRECTION_MAX) * Self::UNIT;
+        let weight = (depth + 1).clamp(1, 16);
+        *average += ((new - *average as i32) * weight / Self::FULL_WEIGHT) as i16;
+    }
+
+    fn clear(&mut self) {
+        self.0.iter_mut().for_each(|side| side.fill(0));
+    }
+}
+
+/// Whether the result of a search tells that the evaluation was wrong, and in which
+/// direction. A lower bound below the evaluation does not: the real score may be equal to
+/// it. The same goes for an upper bound above it. Mate scores are not on the same scale.
+fn corrects(score: i32, bound: Bound, eval: i32) -> bool {
+    score.abs() < MATE_BOUND
+        && match bound {
+            Bound::Exact => true,
+            Bound::Lower => score > eval,
+            Bound::Upper => score < eval,
+        }
+}
+
 /// A history score after a bonus or penalty. The pull towards zero keeps it
 /// within +-`HISTORY_MAX`.
 fn adjusted(h: i32, delta: i32) -> i32 {
@@ -85,12 +149,13 @@ pub struct Searcher {
     history: [[[i32; 64]; 64]; 2],
     /// Scores after the opponent's last move, and after our own move before it.
     continuation: [Continuation; 2],
+    corrections: Corrections,
     /// The move played at each ply of the current search path; `None` for a
     /// null move.
     played: [Played; MAX_PLY + 1],
     killers: [[Option<Move>; 2]; MAX_PLY + 1],
-    /// Static evaluation at each ply of the current line, for the side to move
-    /// there. `None` where it was in check.
+    /// Corrected static evaluation at each ply of the current line, for the side to
+    /// move there. `None` where it was in check.
     evals: [Option<i32>; MAX_PLY + 1],
     /// A move the next call of `pvs` must leave out; see `is_singular`.
     left_out: Option<Move>,
@@ -128,6 +193,7 @@ impl Searcher {
             helper_stop: Arc::default(),
             history: [[[0; 64]; 64]; 2],
             continuation: [Continuation::new(), Continuation::new()],
+            corrections: Corrections::new(),
             played: [None; MAX_PLY + 1],
             killers: [[None; 2]; MAX_PLY + 1],
             evals: [None; MAX_PLY + 1],
@@ -181,6 +247,7 @@ impl Searcher {
         for h in self.continuation.iter_mut().flat_map(Continuation::values) {
             *h = 0;
         }
+        self.corrections.clear();
     }
 
     /// Nodes visited by the last search, not counting helper threads.
@@ -445,7 +512,9 @@ impl Searcher {
         }
 
         let us = board.side_to_move();
-        let eval = self.evaluator.evaluate(board, ply);
+        let raw_eval = self.evaluator.evaluate(board, ply);
+        // In check, the evaluation is not used.
+        let eval = if in_check { raw_eval } else { raw_eval + self.corrections.get(board) };
         if !in_check {
             self.evals[ply] = Some(eval);
         }
@@ -619,17 +688,28 @@ impl Searcher {
             return best;
         }
 
+        let bound = if best >= beta {
+            Bound::Lower
+        } else if best > old_alpha {
+            Bound::Exact
+        } else {
+            Bound::Upper
+        };
+        // The evaluation is meant for quiet positions, so a capture that changes the score
+        // says nothing about it. Nor does a search without some of the root moves.
+        let quiet = best_move.is_none_or(|mv| !board.is_capture(mv) && mv.promotion.is_none());
+        let all_moves = ply > 0 || self.excluded.is_empty();
+        if !in_check && quiet && all_moves && corrects(best, bound, eval) {
+            // Compared with the evaluation without correction: otherwise the average would
+            // go back to zero as soon as the correction is right.
+            self.corrections.learn(board, best - raw_eval, depth);
+        }
+
         self.tt.store(key, Entry {
             mv: best_move.or(tt_move),
             score: to_tt(best, ply) as i16,
             depth: depth.min(127) as i8,
-            bound: if best >= beta {
-                Bound::Lower
-            } else if best > old_alpha {
-                Bound::Exact
-            } else {
-                Bound::Upper
-            },
+            bound,
         });
         best
     }
@@ -672,7 +752,7 @@ impl Searcher {
                 return ply as i32 - MATE;
             }
         } else {
-            best = self.evaluator.evaluate(board, ply);
+            best = self.evaluator.evaluate(board, ply) + self.corrections.get(board);
             if best >= beta {
                 return best;
             }
@@ -1073,6 +1153,101 @@ mod tests {
         let board: Position = "7k/8/8/8/8/1r6/7p/K7 w - - 0 1".parse().unwrap();
         assert_eq!(board.legal_moves().len(), 1);
         assert!(s.is_singular(&board, entry("a1a2", -900), 8, 1));
+    }
+
+    #[test]
+    fn corrections_follow_the_results_up_to_a_limit() {
+        let mut c = Corrections::new();
+        let board = Position::default();
+        assert_eq!(c.get(&board), 0);
+        // Towards the difference, and faster after a deeper search.
+        c.learn(&board, 40, 3);
+        let shallow = c.0[0][Corrections::index(&board).1];
+        c.clear();
+        c.learn(&board, 40, 10);
+        assert!(c.0[0][Corrections::index(&board).1] > shallow && shallow > 0);
+        for _ in 0..1000 {
+            c.learn(&board, 40, 10);
+        }
+        assert!((39..=40).contains(&c.get(&board)), "{}", c.get(&board));
+        // One large surprise moves it only a little, and many reach the limit.
+        c.learn(&board, -20_000, 100);
+        assert!((30..40).contains(&c.get(&board)), "{}", c.get(&board));
+        for sign in [-1, 1] {
+            for _ in 0..1000 {
+                c.learn(&board, sign * 20_000, 100);
+            }
+            let limit = CORRECTION_MAX - 1..=CORRECTION_MAX;
+            assert!(limit.contains(&(sign * c.get(&board))), "{}", c.get(&board));
+        }
+        // The same pawns with other pieces share it. The other side and other pawns do not.
+        let mut other = board.clone();
+        other.play("g1f3".parse().unwrap());
+        assert_eq!(c.get(&other), 0);
+        other.play("g8f6".parse().unwrap());
+        assert_eq!(c.get(&other), c.get(&board));
+        other.play("e2e4".parse().unwrap());
+        other.play("f6g8".parse().unwrap());
+        assert_eq!(c.get(&other), 0);
+    }
+
+    #[test]
+    fn only_results_that_contradict_the_evaluation_correct_it() {
+        assert!(corrects(50, Bound::Lower, 20) && !corrects(10, Bound::Lower, 20));
+        assert!(corrects(10, Bound::Upper, 20) && !corrects(50, Bound::Upper, 20));
+        assert!(corrects(10, Bound::Exact, 20) && corrects(50, Bound::Exact, 20));
+        for bound in [Bound::Exact, Bound::Lower, Bound::Upper] {
+            assert!(!corrects(MATE - 5, bound, 20) && !corrects(5 - MATE, bound, 20));
+        }
+    }
+
+    /// Whether anything was learned.
+    fn has_corrections(s: &Searcher) -> bool {
+        s.corrections.0.iter().flatten().any(|&c| c != 0)
+    }
+
+    #[test]
+    fn searches_learn_corrections_until_a_new_game() {
+        let mut s = Searcher::new(1, Arc::default());
+        s.set_threads(2);
+        let limits = Limits { depth: Some(6), ..Default::default() };
+        let board = Position::default();
+        s.search(&board, &[], &limits).unwrap();
+        assert!(has_corrections(&s));
+        s.helpers[0].corrections.learn(&board, 50, 10);
+        s.new_game();
+        assert!(!has_corrections(&s) && !has_corrections(&s.helpers[0]));
+        // A search of depth 1 without one of the root moves learns nothing.
+        s.excluded = vec!["e2e4".parse().unwrap()];
+        s.search(&board, &[], &Limits { depth: Some(1), ..Default::default() }).unwrap();
+        assert!(!has_corrections(&s));
+        s.excluded.clear();
+        s.search(&board, &[], &Limits { depth: Some(1), ..Default::default() }).unwrap();
+        assert!(has_corrections(&s));
+    }
+
+    #[test]
+    fn corrected_evaluations_change_standing_pat_but_are_never_mate_scores() {
+        // Nothing to capture, so quiescence returns the evaluation; the second one is
+        // as one-sided as it gets.
+        for fen in [
+            "4k3/pppp4/8/8/8/8/PPPP4/4K3 w - - 0 1",
+            "6nk/6pp/8/8/8/8/QQQQQQ2/KQQQ4 b - - 0 1",
+        ] {
+            let board: Position = fen.parse().unwrap();
+            assert!(board.checkers().is_empty());
+            let mut s = at_depth(1);
+            let raw = s.evaluator.evaluate(&board, 1);
+            assert_eq!(s.quiesce(&board, -INF, INF, 1), raw);
+            for sign in [-1, 1] {
+                s.corrections.0.iter_mut().for_each(|side| {
+                    side.fill((sign * CORRECTION_MAX * Corrections::UNIT) as i16)
+                });
+                let score = s.quiesce(&board, -INF, INF, 1);
+                assert_eq!(score, raw + sign * CORRECTION_MAX);
+                assert!(score.abs() < MATE_BOUND);
+            }
+        }
     }
 
     #[test]
