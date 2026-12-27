@@ -35,7 +35,8 @@ these replace "Commit and push only when asked":
 - The roles are in `.claude/agents/`. The main session leads: it starts the matches,
   merges, and keeps `docs/experiments.md`, with a forecast before each match.
 - Merge an engine change only when the reviewer found no open problems, the tests pass
-  after a rebase on `main-candidate`, and it won its match at 5+0.05. The longer games
+  after a rebase on `main-candidate`, and it won its match at 5+0.05 with `--sprt 0 5`
+  (most gains are now around 5 Elo). Undecided is not a win. The longer games
   that some changes need are played once for `main-candidate` as a whole, before the
   pull request to `main`.
 - Only the main session starts or stops the bot, and never during a game.
