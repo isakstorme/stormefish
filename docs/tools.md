@@ -33,6 +33,27 @@ plies (12 moves per side) and leaves out moves played fewer than 3 times. Games
 from other variants, custom starting positions and ultrabullet are skipped.
 Results and engine evaluations are not considered.
 
+### `examples/build_book.rs`: book of searched positions
+
+Searches positions from the opening in advance, so that Stormefish can play its own moves
+there without using its clock. This is another book than `book/stormeman.book`.
+
+`count` first reads a PGN file and saves how often each move was played in each position.
+`search` then starts from the first position, for both colours. On Stormefish's turn it
+follows the moves it saved, and on the opponent's turn the moves that people play most.
+So every position has a probability, and the most likely one is searched next. A position
+that is reached in several ways is searched once.
+
+It first finds the best move and its score. Then it searches again without that move, to the
+same depth, to get the score of the second move, and so on. It stops at three moves, or when
+a move is more than 10 centipawns worse than the best. In a small test this took twice the
+time of one search.
+
+Every result is saved at once, so it can be stopped at any time: the same command continues.
+It refuses to continue a book made with another network or search time, since the scores
+would not be comparable. The file is text, as described in `src/searched_book.rs`. Its second
+line tells how it was made.
+
 ### `examples/match.rs`: strength test
 
 Plays two UCI engines against each other. Openings come from a file (`--openings`),
@@ -200,13 +221,16 @@ bottom of each file:
 | `src/position.rs` | Castling, en passant and promotion, equal hashes for equal positions, null moves, and refusing invalid FEN |
 | `src/movegen.rs` | Legal moves in tricky positions, and whether a game is won or drawn |
 | `src/san.rs` | Reading and writing moves like Nf3 |
-| `src/search.rs` | Finding mates (also with four threads), positions without legal moves, exchange evaluation, repetition, and the scores of continuation history |
+| `src/search.rs` | Finding mates (also with four threads), positions without legal moves, exchange evaluation, repetition, the scores of continuation history, and searching without some moves |
 | `src/network.rs` | The score equals that of a slow and simple calculation, in every puzzle position and after every legal move from it. Some scores computed by the trainer. The versions for processors with and without AVX2 agree. The weights are small enough for the short numbers used |
 | `src/eval.rs` | The hand-written evaluation: symmetry between colours, dangers to a king, passed and doubled pawns, and insufficient material |
 | `src/time.rs` | Never planning more time than is left, keeping some back for lag, and less time for a clear move |
 | `src/tt.rs` | Packing of table entries |
 | `src/book.rs` | Move picking, position keys, and that every move in the book is legal |
+| `src/searched_book.rs` | Reading and writing the file, refusing a damaged one, the random choice, and leaving repetitions to the search |
+| `src/pgn.rs` | Reading tags and moves, without comments and variations |
 | `src/bench.rs` | The node count is the same twice in a row |
+| `examples/build_book.rs` | The most likely positions come first and are searched once, continuing after a stop, and which moves are saved |
 | `examples/match.rs` | Reading time controls and openings, and adding up the parts of a match |
 | `examples/openings.rs` | Reading moves from a PGN |
 | `examples/selfplay.rs` | A game can be repeated exactly, and a saved position is read back unchanged |
@@ -215,7 +239,7 @@ The `tests/` folder holds tests that use the whole program:
 
 - `uci.rs` starts the engine binary and talks UCI to it like lichess-bot does: the
   handshake and options, legal moves through a game, the book being used only
-  when playing, mate in one, `stop` after `go infinite`, `bench`, and the null move
+  when playing, a book file being used only when asked for and not when damaged, mate in one, `stop` after `go infinite`, `bench`, and the null move
   `0000` when there is no legal move
 - `movegen.rs` checks our own move generator: the known perft counts of six
   positions, and over 100,000 positions from random games against cozy-chess,
