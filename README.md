@@ -55,7 +55,8 @@ Exporting games requires a Lichess login. Either:
   run `scripts/update_book.sh path/to/games.pgn`, or
 - set `LICHESS_BOT_TOKEN` and run `scripts/update_book.sh`.
 
-Set the UCI option `OwnBook` to `false` to play without the book.
+Set the UCI option `OwnBook` to `false` to play without the book. The Lichess bot does
+so, in `lichess/config.yml`.
 
 ## Playing on Lichess
 
