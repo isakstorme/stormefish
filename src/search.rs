@@ -8,7 +8,7 @@ use crate::bitboard::BitBoard;
 use crate::eval::{PIECE_VALUE, insufficient_material};
 use crate::network::Evaluator;
 use crate::position::Position;
-use crate::time::Limits;
+use crate::time::{Limits, patience};
 use crate::tt::{Bound, Entry, Table};
 use crate::types::{Color, Move, Piece, Square};
 
@@ -196,6 +196,8 @@ impl Searcher {
         let legal = board.legal_moves();
         let mut best = *legal.first()?;
         let mut score = 0;
+        // Iterations in a row that kept the best move.
+        let mut stable = 0;
         let max_depth = limits.depth.unwrap_or(100).clamp(1, 100);
 
         for depth in 1..=max_depth {
@@ -220,6 +222,7 @@ impl Searcher {
             // An interrupted iteration still counts if it settled on a move:
             // the previous best move is always searched first.
             if let Some(mv) = self.root_best {
+                stable = if mv == best { stable + 1 } else { 0 };
                 best = mv;
             }
             if self.stopped {
@@ -230,6 +233,7 @@ impl Searcher {
                 self.report(board, depth, score, start.elapsed());
             }
             let timed = limits.clock.is_some();
+            let soft = if timed { soft.map(|t| t.mul_f64(patience(stable))) } else { soft };
             if soft.is_some_and(|t| start.elapsed() >= t)
                 || (timed && (legal.len() == 1 || MATE - score.abs() <= depth))
             {
