@@ -1,0 +1,12 @@
+# Opponents for the rating on the CCRL scale (see scripts/rating.py). Ratings are from
+# the CCRL blitz list of 2026-12-27, https://computerchess.org.uk/404/, for exactly
+# these versions. The programs come from their authors' release pages. We only play
+# against them; do not read their source code.
+#
+# name, CCRL blitz rating, SHA-256 of the download, address, and the program's path if
+# the download is a zip file
+velvet-1.0.0 2512 712440e9103f2091e77c6a44115ee56477bcdb1790cd89499467b0d936bd518d https://github.com/mhonert/velvet-chess/releases/download/v1.0.0/velvet-v1.0.0-x86_64-modern
+inanis-1.0.1 2685 397b2c76f5774b11773bc4103645d7a71e9c8bb32ea1323abea0d619a9b81f11 https://github.com/Tearth/Inanis/releases/download/v1.0.1/inanis_1.0.1_linux_64bit_x86-64_popcnt_bmi2.zip inanis
+leorik-2.4 2829 289e6402cdec83019311c98e396bb39d6dddc9a1be3559e4def90d1eedffc6cf https://github.com/lithander/Leorik/releases/download/2.4/Leorik.2.4.Linux.zip Leorik 2.4 Linux/Leorik-2.4
+renegade-0.12.0 2935 7a0ede3b00fd63b38d17e3a70625c20c56c0bb425e9d324da003b3df56c70094 https://github.com/pkrisz99/Renegade/releases/download/v0.12.0/Renegade_0-12-0_linux_x86-64-bmi2
+4ku-4.0 3036 c0added8e8ec25b6b3618f7cc871c89ad9e551193e5e320b68e4b73a9153c85f https://github.com/kz04px/4ku/releases/download/v4.0/4ku-4.0-avx2

@@ -236,6 +236,22 @@ Stormefish's rating on Stockfish's scale; `--record` saves the result in
 `docs/strength.md`. Use it before a release; it needs Stockfish (`sudo apt install
 stockfish`).
 
+### Rating on the CCRL scale
+
+Stockfish at limited strength is an unusual opponent: it plays weak moves on purpose.
+So before a release, also play five engines with a CCRL blitz rating, on GitHub:
+
+```sh
+gh workflow run rating.yml -f version=v4    # also: -f games=200 -f time=10+0.1
+gh run list --workflow rating.yml           # shows the number of the run
+scripts/cloud_test.sh --result <run>        # wait for the result and print it
+```
+
+This plays 200 games against each engine in `scripts/opponents.txt`. The result is an
+estimate: CCRL plays longer games (2 minutes + 1 second) on other computers. The engines
+are downloaded from their authors' release pages, and each file's checksum is compared
+with the one in the list.
+
 ### Tactics
 
 `cargo run --release --example puzzles` counts how many of 1,000 Lichess puzzles
