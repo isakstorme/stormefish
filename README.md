@@ -160,6 +160,21 @@ The challenges it sends are set under `matchmaking:` in `lichess/config.yml`.
 Lichess allows a bot 100 games a day against other bots, so lichess-bot warns
 about this at startup.
 
+To play in bot tournaments as well:
+
+```sh
+scripts/run_bot_tournaments.py --list   # which ones it would join
+scripts/run_bot_tournaments.py
+```
+
+It plays with matchmaking, and joins the daily arena of
+[Active Bot Arena](https://lichess.org/team/active-bot-arena) by itself. It never joins a
+tournament with human players. Before the first time, logged in as the bot on Lichess,
+join that team, and
+[make a token](https://lichess.org/account/oauth/token/create?scopes[]=bot:play&scopes[]=tournament:write&description=Stormefish)
+that may also join tournaments. Then delete `lichess.token` and run `scripts/run_bot.sh`,
+which asks for the new one.
+
 ## Which test to run
 
 | Change | Tests |

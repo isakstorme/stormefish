@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs Stormefish on Lichess. It accepts challenges but sends none; to have it
-# challenge other bots too, use scripts/run_bot_matchmaking.sh. Extra arguments
-# go to lichess-bot. A copy already running is stopped after its current game.
+# challenge other bots too, use scripts/run_bot_matchmaking.sh, and to play in bot
+# tournaments as well, scripts/run_bot_tournaments.py. Extra arguments go to lichess-bot. A copy already running is stopped after its current game.
 #
 #   scripts/run_bot.sh -u    first run: upgrade the account to a bot (permanent)
 #   scripts/run_bot.sh       every run after that
@@ -74,6 +74,15 @@ if [[ ${STORMEFISH_MATCHMAKING:-0} == 1 ]]; then
         exit 1
     fi
     echo "Matchmaking on: Stormefish will challenge other bots when idle."
+fi
+if [[ ${STORMEFISH_CHALLENGES:-1} == 0 ]]; then
+    # For scripts/run_bot_tournaments.py: only accept challenges from itself, so from nobody.
+    sed -i 's/^challenge:.*/&\n  allow_list: [stormefish]/' lichess-bot/config.yml
+    if ! grep -q '^  allow_list: \[stormefish\]' lichess-bot/config.yml; then
+        echo "Could not turn off challenges in lichess-bot/config.yml" >&2
+        exit 1
+    fi
+    echo "Challenges off: Stormefish only plays in the tournament."
 fi
 LICHESS_BOT_TOKEN=$(<"$token_file")
 export LICHESS_BOT_TOKEN

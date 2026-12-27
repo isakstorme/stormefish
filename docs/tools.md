@@ -150,6 +150,15 @@ the configuration into `lichess-bot/` and starts the bot. A bot that is already 
 finishes its game first. While the bot runs, the computer does not go to sleep by itself.
 `scripts/run_bot_matchmaking.sh` does the same, and also challenges other bots.
 
+### `scripts/run_bot_tournaments.py`
+
+Runs the bot with matchmaking, and joins arenas of the bot teams listed in the script. It
+only joins when Lichess says that bots are allowed and every player is a bot. 15 minutes
+before the start it restarts the bot without challenges, so that no other game is in the
+way. During the arena it asks for a new game after every game, because Lichess otherwise
+only pairs players who have the tournament page open. Ctrl-C leaves the arena first and
+then waits for the current game.
+
 ## Data and configuration
 
 | File | Contents |
