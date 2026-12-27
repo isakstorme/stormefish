@@ -139,6 +139,10 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       come from Leela, so say so in the README. Trinity is GPL: do not copy its code.
       The positions with Stockfish evaluations from Lichess (CC0) are another option.
 
+      More to try: several output layers, chosen by the number of pieces, and far more
+      positions. Rust-In-Pieces uses 512 hidden values, 8 output layers and 3 billion
+      positions, and reports about +13 Elo from its last 0.5 billion.
+
       Document where data and weights come from, and keep the training settings in
       the repository, so a network can be made again. Cloud matches (above) would help.
 - [ ] **Build the bot for its own processor:** `scripts/run_bot.sh` makes a general
@@ -147,6 +151,12 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       bench gave -5% to +10% speed, but a game was running (2026-12-26). Measure again
       with nothing else running, and also after the neural network, where the compiler
       can use AVX2. The bench must give the same nodes.
+- [ ] **Profile-guided build (PGO):** the compiler first records which code the engine uses
+      most, during the bench, and then builds it again with that knowledge. The bench must
+      give the same nodes. The release notes of Rust-In-Pieces 0.64.1
+      (<https://github.com/tam137/Rust-In-Pieces/releases>) report 6.7% less time per
+      node and about +15 Elo. For the bot and for releases, since it needs an extra tool
+      (`llvm-tools`); a normal `cargo build` must keep working.
 - [ ] **Low clock without increment:** with the bot's 200 ms `Move Overhead`, the
       engine gets only about 1 ms per move below roughly 6 seconds. Find a better
       balance between strength and losing on time. Test with a clock

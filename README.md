@@ -4,6 +4,44 @@ Stormefish is a chess engine written in Rust. It speaks UCI, so it works in any
 chess GUI, and it can play on Lichess through
 [lichess-bot](https://github.com/lichess-bot-devs/lichess-bot).
 
+You can [play against it on Lichess](https://lichess.org/@/Stormefish) when it is online.
+Version 4 is estimated at about 3250 on the CCRL blitz scale
+([all measurements](docs/strength.md)).
+
+## How it works
+
+Stormefish looks many moves ahead, judges the positions it reaches with a small neural
+network, and plays the move that is best against the strongest replies. The links explain
+each idea, and [OVERVIEW.md](OVERVIEW.md) describes how the code does it.
+
+**Search:** which moves to look at, and how deeply
+
+| Idea | What it does |
+|---|---|
+| [Alpha-beta](https://www.chessprogramming.org/Alpha-Beta) | Skips moves that cannot change the result |
+| [Principal variation search](https://www.chessprogramming.org/Principal_Variation_Search) | Searches the first move fully, and only checks whether the others can be better |
+| [Iterative deepening](https://www.chessprogramming.org/Iterative_Deepening) | Searches one move deeper at a time, so there is always a move ready |
+| [Aspiration windows](https://www.chessprogramming.org/Aspiration_Windows) | Expects a score close to the last one, and searches again if that was wrong |
+| [Transposition table](https://www.chessprogramming.org/Transposition_Table) | Remembers positions that were already searched |
+| [Late move reductions](https://www.chessprogramming.org/Late_Move_Reductions) | Searches moves that look less promising less deeply |
+| [Null move pruning](https://www.chessprogramming.org/Null_Move_Pruning) | Stops if the position is good enough even after passing |
+| [Futility pruning](https://www.chessprogramming.org/Futility_Pruning) | Skips moves that cannot make up for being far behind, close to the end of the search |
+| [Check extensions](https://www.chessprogramming.org/Check_Extensions) | Searches deeper when the king is in check |
+| [Quiescence search](https://www.chessprogramming.org/Quiescence_Search) | Plays out captures before judging a position |
+| [Lazy SMP](https://www.chessprogramming.org/Lazy_SMP) | Lets several threads search together through the shared table |
+
+**Move ordering:** good moves first, so that more can be skipped
+
+| Idea | What it does |
+|---|---|
+| [Static exchange evaluation](https://www.chessprogramming.org/Static_Exchange_Evaluation) | Tells whether a series of captures wins or loses material |
+| [Killer moves](https://www.chessprogramming.org/Killer_Move) | Tries quiet moves that worked in similar positions |
+| [History](https://www.chessprogramming.org/History_Heuristic) | Prefers quiet moves that have worked before, also as an answer to the previous moves |
+
+**Evaluation:** an [NNUE](https://www.chessprogramming.org/NNUE) network with 128 hidden
+values for each side, trained only on games Stormefish played against itself
+([how it was trained](training/README.md)).
+
 ## Build and test
 
 You need Git and [Rust](https://rustup.rs) 1.86 or newer.
