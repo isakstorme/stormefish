@@ -257,6 +257,15 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       - *History:* reducing by the history score gave about -1 Elo at 50 ms per move with
         the old evaluation. Try again only after continuation history, which knows
         more about each move.
+- [ ] **Correction history:** remember how far the static evaluation was from the result of
+      the search, for each pawn structure, and correct the evaluation by it the next time.
+      Every pruning rule uses the evaluation, so they all become more reliable. See
+      <https://www.chessprogramming.org/Static_Evaluation_Correction_History>.
+- [ ] **Capture history:** order captures also by how well the same capture did before, and
+      not only by the pieces.
+- [ ] **More from the singular search:** stop at once when several moves beat beta
+      (multi-cut), and extend by two plies when the table move is better by far.
+- [ ] **ProbCut:** stop when a shallow search of a good capture beats beta by a margin.
 - [ ] **Tune the search parameters**, after the neural network, since the margins
       depend on the scale of the evaluation:
       - First test each pruning rule in `src/search.rs` by removing it, one at a time,
