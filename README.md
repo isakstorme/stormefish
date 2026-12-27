@@ -38,8 +38,8 @@ each idea, and [OVERVIEW.md](OVERVIEW.md) describes how the code does it.
 | [Killer moves](https://www.chessprogramming.org/Killer_Move) | Tries quiet moves that worked in similar positions |
 | [History](https://www.chessprogramming.org/History_Heuristic) | Prefers quiet moves that have worked before, also as an answer to the previous moves |
 
-**Evaluation:** an [NNUE](https://www.chessprogramming.org/NNUE) network with 128 hidden
-values for each side, trained only on games Stormefish played against itself
+**Evaluation:** an [NNUE](https://www.chessprogramming.org/NNUE) network with 512 hidden
+values for each side, trained on open data from games of Leela Chess Zero
 ([how it was trained](training/README.md)).
 
 ## Build and test
@@ -407,3 +407,10 @@ This uses every thread and makes about 3 million positions an hour on a laptop w
 
 - [bullet](https://github.com/jw1912/bullet) by Jamie Whiting and contributors: the
   program that trains the neural networks. The engine itself does not depend on it.
+- The neural network was trained on positions from self-play games of
+  [Leela Chess Zero](https://lczero.org/). It contains information from the
+  [Leela Chess Zero training data](https://storage.lczero.org/files/training_data/), which is
+  made available under the [Open Database License (ODbL)
+  1.0](https://opendatacommons.org/licenses/odbl/1-0/), as converted by the Stockfish project in
+  [master-binpacks](https://huggingface.co/datasets/official-stockfish/master-binpacks).
+  The scripts that select the positions are in [training](training).

@@ -174,12 +174,12 @@ wrote at once fails the key check.
 ### `src/network.rs`: evaluation
 
 Scores a position in centipawns from the side to move's point of view, with a small
-neural network (NNUE) in `src/network.bin`. It was trained on 36 million positions
-from Stormefish's own games, to predict a mix of the search's score (70%) and the
-result of the game (30%).
+neural network (NNUE) in `src/network.bin`. It was trained on about 2 billion
+positions from games of Leela Chess Zero, to predict a mix of Leela's score (70%) and
+the result of the game (30%).
 
 - **Inputs:** 768, one for each piece, colour and square.
-- **Hidden layer:** 128 values (`HIDDEN`), each the sum of the weights of the pieces on the
+- **Hidden layer:** 512 values (`HIDDEN`), each the sum of the weights of the pieces on the
   board. They exist twice, as seen by White and by Black.
 - **Output:** the hidden values are limited to 0 to 1 and squared (SCReLU), then
   multiplied by the output weights and added up.
@@ -192,7 +192,8 @@ that handles 16 numbers at a time.
 
 To use a network of another size, see [training/README.md](training/README.md#put-a-network-in-the-engine).
 
-It beat the hand-written evaluation by 322 Elo at 5+0.05, and is also faster.
+The first network, with 128 values and trained on Stormefish's own games, beat the
+hand-written evaluation by 322 Elo at 5+0.05, and was also faster.
 Tests check that the scores are the same as those of a slow and simple calculation.
 
 ### `src/eval.rs`: what is left of the hand-written evaluation
