@@ -98,6 +98,31 @@ Exporting games requires a Lichess login. Either:
 Set the UCI option `OwnBook` to `false` to play without the book. The Lichess bot does
 so, in `lichess/config.yml`.
 
+### A book of its own
+
+Stormefish can also search positions in advance and save the results, so that it plays its
+own openings without using its clock. First count which moves people play. The
+[Lichess database](https://database.lichess.org) (CC0) is a good source, and the first
+400 MB of a month (30 GB) should be enough:
+
+```sh
+curl -r 0-419430399 https://database.lichess.org/standard/lichess_db_standard_rated_2026-11.pgn.zst |
+  zstdcat | cargo run --release --example build_book -- count data/moves.txt
+```
+
+It is normal that `zstdcat` ends with an error, because the file is cut off. Then search
+5,000 positions, 4 at a time. With 30 seconds for each best move this takes about 20 hours.
+Stop it with Ctrl-C at any time, and run the same command to continue:
+
+```sh
+cargo run --release --example build_book -- search data/moves.txt data/own.book 5000 \
+  ms=30000 searches=4
+```
+
+Set the UCI option `BookFile` to the full path of the book to play from it. It is off by
+default and separate from `OwnBook`: with both on, `BookFile` goes first. Make a new book when
+the network changes. The top of `examples/build_book.rs` explains all settings.
+
 ## Playing on Lichess
 
 This works on Linux, and should work on macOS and on Windows through WSL. Besides
@@ -361,6 +386,7 @@ This uses every thread and makes about 3 million positions an hour on a laptop w
 | `src/network.bin` | The network's weights |
 | `src/eval.rs` | The hand-written evaluation used before, and piece values |
 | `src/book.rs` | Opening book lookup |
+| `src/searched_book.rs` | Lookup in a book of positions searched in advance |
 | `src/uci.rs` | UCI interface |
 | `src/types.rs` | Colours, pieces, squares and moves |
 | `src/bitboard.rs` | Sets of squares as 64-bit numbers |
@@ -368,11 +394,13 @@ This uses every thread and makes about 3 million positions an hour on a laptop w
 | `src/position.rs` | Board, FEN and playing moves |
 | `src/movegen.rs` | Legal move generation |
 | `src/san.rs` | Reads and writes moves like Nf3 |
+| `src/pgn.rs` | Reads games from PGN files |
 | `src/perft.rs` | Counts positions to test the move generator |
 | `src/bench.rs` | Benchmark: nodes and speed on fixed positions |
 | `src/main.rs` | Starts the engine, the bench or perft |
 | `openings/lichess.txt` | Starting positions for test matches |
 | `src/bin/bookgen.rs` | Builds the book from a PGN |
+| `examples/build_book.rs` | Builds a book of searched positions |
 
 ## Credits
 

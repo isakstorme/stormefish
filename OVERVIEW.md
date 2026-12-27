@@ -8,8 +8,9 @@ described in [docs/tools.md](docs/tools.md).
 
 1. `src/uci.rs` reads UCI commands and keeps track of the position and the
    earlier positions of the game. `src/main.rs` only starts it.
-2. On `go`, it looks the position up in the opening book (`src/book.rs`). If the
-   position is there, a book move is played at once.
+2. On `go`, it looks the position up in the opening book (`src/book.rs`), and before
+   that in the book of searched positions, if there is one. If the position is there, a
+   book move is played at once.
 3. Otherwise it starts a search (`src/search.rs`) on a separate thread, with a
    time budget from `src/time.rs`.
 4. The search looks ahead through possible moves and scores the resulting
@@ -198,6 +199,16 @@ describes every term, and how the weights were found.
 - Picks by **weighted random choice**: a move played twice as often is picked
   twice as often.
 
+### `src/searched_book.rs`: positions searched in advance
+
+- An optional second book, off by default: the option `BookFile` names its file.
+  `examples/build_book.rs` makes it from Stormefish's own searches.
+- Every line is checked when the file is loaded: the position, whether the moves are legal,
+  and the scores. If anything is wrong, the engine says so and plays without the book.
+- All moves in the file are almost as good as the best one, so it picks one **at random**.
+- The scores do not know the game. So if a position has been on the board before, or a move
+  would repeat one, that is left to the search, which counts it as a draw.
+
 ### `src/types.rs`, `bitboard.rs`, `attacks.rs`, `position.rs`, `movegen.rs`: board and move generation
 
 - `types.rs`: colours, pieces, squares (a1 = 0 to h8 = 63) and moves, with their
@@ -220,19 +231,23 @@ describes every term, and how the weights were found.
 
 Reads and writes moves like Nf3, for PGN files and the browser board.
 
+### `src/pgn.rs`: games
+
+Reads the tags and moves of games from a PGN file, for the programs that make books.
+
 ### `src/uci.rs`: UCI interface
 
 - Reads commands from standard input: `uci`, `isready`, `ucinewgame`,
   `setoption`, `position`, `go`, `stop` and `quit`.
 - The search runs on a **worker thread** and is interrupted through a shared
   atomic flag, so `stop` works while the engine is thinking.
-- Options: `Hash` (table size in MB), `Threads`, `OwnBook` and `Move Overhead` (ms set aside
-  for lag).
-- The book is used only with a clock or a fixed time per move, not for analysis
+- Options: `Hash` (table size in MB), `Threads`, `OwnBook`, `BookFile` (the path of a book of
+  searched positions, tried before `OwnBook`) and `Move Overhead` (ms set aside for lag).
+- The books are used only with a clock or a fixed time per move, not for analysis
   to a fixed depth or an infinite search.
 
 ### `src/lib.rs`
 
-Exposes `book`, `eval`, `search`, `time` and `uci` so the binaries and examples
+Exposes the modules so the binaries and examples
 can share them. `src/main.rs` is the engine program: it calls `uci::run`, or
 `bench::run` or `perft::run` when started as `stormefish bench` or `perft`.
