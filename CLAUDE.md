@@ -36,9 +36,13 @@ these replace "Commit and push only when asked":
   merges, and keeps `docs/experiments.md`, with a forecast before each match.
 - Merge an engine change only when the reviewer found no open problems, the tests pass
   after a rebase on `main-candidate`, and it won its match at 5+0.05 with `--sprt 0 5`
-  (most gains are now around 5 Elo). Undecided is not a win. The longer games
+  (most gains are now around 5 Elo). Undecided is not a win. No match is needed
+  for a change that gives the same bench nodes (measure its speed instead), or for a bug
+  fix that does not affect games on a clock. The longer games
   that some changes need are played once for `main-candidate` as a whole, before the
   pull request to `main`.
+- Try the ideas with the largest possible gain first, such as a larger network, before
+  small improvements.
 - Play the quick test (`--quick`) first. It asks for 30 Elo, so most real gains, of around
   5, are rejected there: drop the change only if it measured below 0, and otherwise play
   the full test. Skip the quick test only for time management, which it cannot measure.
