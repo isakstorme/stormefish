@@ -60,7 +60,7 @@ The bench command below can confirm that, so build it first.
 - [ ] **Listed by CCRL:** after the neural network, ask the CCRL testers to rate a
       release. It needs ready-made programs, also for Windows, and an engine that
       never crashes or loses on time.
-- [ ] **Checks on GitHub:** run the tests and bench on every pull request
+- [x] **Checks on GitHub** (`.github/workflows/test.yml`): run the tests and bench on every pull request
 - [x] **Matches on GitHub Actions** (`scripts/cloud_test.sh`): long matches slow down the computer. GitHub's
       standard runners are free for public repositories, so a workflow started by
       hand could split a match over many jobs and add up the results. SPRT needs the

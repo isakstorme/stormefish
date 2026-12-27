@@ -1,0 +1,31 @@
+# Runs the tests on every pull request, and after every push to main or main-candidate.
+# It does not measure strength: see match.yml for that.
+name: Tests
+on:
+  pull_request:
+  push:
+    branches: [main, main-candidate]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true # only the newest version matters
+
+jobs:
+  test:
+    name: cargo test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - run: rustc --version
+      - run: cargo test --release --locked
+      # The node count tells whether a change affects the search (see the README).
+      - name: Bench
+        run: |
+          set -o pipefail
+          cargo run --release --locked --quiet --bin stormefish -- bench | tee bench.txt
+          { echo '### Bench'; echo '```'; cat bench.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

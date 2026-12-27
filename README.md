@@ -15,6 +15,8 @@ cargo build --release     # engine: target/release/stormefish
 cargo test --release
 ```
 
+GitHub also runs the tests on every pull request.
+
 ## Play against it
 
 ```sh
