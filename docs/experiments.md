@@ -27,4 +27,5 @@ new network wins:
 | 2026-12-27 | Continuation history for ordering quiet moves (`continuation-history`); bench 6.38M to 5.01M nodes | +10 to +30 | +5 (+1 to +9), 12,096 games, undecided (LLR -0.09) | Stopped: tested again with the next |
 | 2026-12-27 | Search less when the position is not improving (`improving-2`, on the winners above); bench 5.01M to 4.08M nodes | +10 to +30 | Quick test: +26 (+12 to +40), 1,008 games. **Full test: +17 (+9 to +26)**, 2,016 games, won (LLR 4.04) | Merged |
 | 2026-12-27 | Both time management changes and continuation history (`history-and-time`): each measured a small gain above zero | +5 to +15 | **+17 (+11 to +23)**, 4,032 games, won (LLR 7.30) | Merged |
-| 2026-12-27 | Singular extensions (`singular-extensions`); bench 5.01M to 9.64M nodes, 41% of the tested moves count as singular | -10 to +15 | not played yet | |
+| 2026-12-27 | Singular extensions (`singular-extensions`); bench 5.01M to 9.64M nodes, 41% of the tested moves count as singular | -10 to +15 | Quick test: -4 (-19 to +10), 1,008 games, lost | Left out |
+| 2026-12-27 | The same, stricter: 80 centipawns better than the others instead of 40 (`singular-extensions-3`) | -5 to +15 | running (quick test) | |
