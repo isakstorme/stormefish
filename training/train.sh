@@ -3,16 +3,31 @@
 #
 #   training/train.sh <name> <output folder> <superbatches> <games.bin>...
 #
-# The settings are at the top of training/trainer/src/main.rs. Mixed positions and
-# checkpoints go to $WORK (default /tmp/training), and the finished network to
-# <output folder>/<name>.
+# HIDDEN is the number of hidden values (default 128). The learning rate falls from
+# FIRST_RATE to LAST_RATE. The other settings are at the top of
+# training/trainer/src/main.rs. For example:
+#
+#   HIDDEN=256 training/train.sh second /kaggle/working 30 games-seed*.bin
+#
+# Mixed positions and checkpoints go to $WORK (default /tmp/training), and the finished
+# network to <output folder>/<name>-<hidden>/<name>-<hidden>.bin.
 set -euo pipefail
 [[ $# -ge 4 ]] || { echo "usage: $0 <name> <output folder> <superbatches> <games.bin>..." >&2; exit 2; }
 name=$1 output=$(realpath -m "$2") superbatches=$3
 shift 3
+hidden=${HIDDEN:-128} first_rate=${FIRST_RATE:-0.001} last_rate=${LAST_RATE:-0.00001}
+# The engine updates the hidden values in blocks of 128.
+[[ $hidden =~ ^[1-9][0-9]*$ ]] && (( hidden % 128 == 0 )) \
+    || { echo "HIDDEN must be a multiple of 128, not '$hidden'" >&2; exit 2; }
+[[ $superbatches =~ ^[1-9][0-9]*$ ]] \
+    || { echo "superbatches must be a number, not '$superbatches'" >&2; exit 2; }
+network=$name-$hidden # the trainer names its checkpoints the same way
 games=()
 for file in "$@"; do games+=("$(realpath -e "$file")"); done
-work=${WORK:-/tmp/training}
+work=$(realpath -m "${WORK:-/tmp/training}")
+for old in "$output/$network" "$work/checkpoints/$network"-*; do
+    [[ ! -e $old ]] || { echo "$old already exists: remove it or choose another name" >&2; exit 1; }
+done
 cd "$(dirname "$0")/.."
 source training/install_rust.sh
 
@@ -41,9 +56,12 @@ cargo build --release --quiet --locked --features cuda --manifest-path training/
 trainer=$PWD/training/trainer/target/release/trainer
 cd "$work"
 "$trainer" prepare "$work/data" "${games[@]}"
-"$trainer" train "$work/data" "$name" "$superbatches"
-mapfile -t networks < <(ls -v checkpoints/"$name"-*/quantised.bin)
+"$trainer" train "$work/data" "$name" "$hidden" "$superbatches" "$first_rate" "$last_rate"
+mapfile -t networks < <(ls -v checkpoints/"$network"-*/quantised.bin)
 "$trainer" evaluate "$work/data" "${networks[@]}"
-mkdir -p "$output/$name"
-cp -r "checkpoints/$name-$superbatches/." "$output/$name/"
-ls -lh "$output/$name"
+last=checkpoints/$network-$superbatches
+"$trainer" scores "$last/quantised.bin"
+mkdir -p "$output/$network"
+cp -r "$last/." "$output/$network/"
+mv "$output/$network/quantised.bin" "$output/$network/$network.bin"
+ls -lh "$output/$network"
