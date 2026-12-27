@@ -22,7 +22,8 @@ README.md for the layout, setup and everyday commands.
 - The user merges. Commit and push only when asked.
 - Run the tests before committing.
 - For changes to search or evaluation, run `scripts/test_change.sh` and put the
-  result in the commit message.
+  result in the commit message. "Which test to run" in README.md tells which changes,
+  and every release, also need longer games.
 
 ## Rules
 
