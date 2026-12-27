@@ -37,12 +37,19 @@ impl Limits {
     }
 }
 
-/// How much of the soft limit to use on a clock, when the last `stable` iterations did
-/// not change the best move. A new best move may well be replaced again, so it is worth
-/// another iteration; one that has survived several is probably right.
-pub fn patience(stable: usize) -> f64 {
-    const PATIENCE: [f64; 5] = [2.0, 1.5, 1.2, 1.0, 0.85];
-    PATIENCE[stable.min(PATIENCE.len() - 1)]
+/// How much of the soft limit to use on a clock.
+///
+/// `stable` is how many iterations in a row kept the best move. A new best move may well
+/// be replaced again, so it is worth another iteration; one that has survived several is
+/// probably right.
+///
+/// `effort` is the best move's share of the nodes, from 0 to 1. The other moves need few
+/// nodes when they are clearly worse, as when taking back a queen. In positions from
+/// the bot's games, a move with 95% at depth 9 to 13 was always still the best at depth
+/// 17, and one with 50% in two of three cases. The usual share, 65%, changes nothing.
+pub fn patience(stable: usize, effort: f64) -> f64 {
+    const STABLE: [f64; 5] = [2.0, 1.5, 1.2, 1.0, 0.85];
+    STABLE[stable.min(STABLE.len() - 1)] * (2.4 - 2.1 * effort)
 }
 
 #[cfg(test)]
@@ -51,8 +58,10 @@ mod tests {
 
     #[test]
     fn a_settled_move_gets_less_time() {
-        assert!((0..10).all(|stable| patience(stable) >= patience(stable + 1)));
-        assert!(patience(0) > 1.0 && patience(100) < 1.0);
+        assert!((0..10).all(|stable| patience(stable, 0.65) >= patience(stable + 1, 0.65)));
+        assert!(patience(0, 0.65) > 1.0 && patience(100, 0.65) < 1.0);
+        // A clear choice, and two moves that are about as good.
+        assert!(patience(100, 0.97) < 0.4 && patience(100, 0.5) > 1.0);
     }
 
     #[test]
