@@ -25,6 +25,20 @@ new network wins:
 | 2026-12-27 | Search less when the position is not improving (`improving-2`, on the winners above); bench 5.01M to 4.08M nodes | +10 to +30 | Quick test: +26 (+12 to +40), 1,008 games. **Full test: +17 (+9 to +26)**, 2,016 games, won (LLR 4.04) | Merged |
 | 2026-12-27 | Both time management changes and continuation history (`history-and-time`): each measured a small gain above zero | +5 to +15 | **+17 (+11 to +23)**, 4,032 games, won (LLR 7.30) | Merged |
 | 2026-12-27 | Singular extensions (`singular-extensions`); bench 5.01M to 9.64M nodes, 41% of the tested moves count as singular | -10 to +15 | Quick test: -4 (-19 to +10), 1,008 games, lost | Left out |
-| 2026-12-27 | The same, stricter: 80 centipawns better than the others instead of 40 (`singular-extensions-3`) | -5 to +15 | Quick test: +2 (-12 to +15), 1,008 games, lost | Left out. Try again in longer games or with a stronger network |
+| 2026-12-27 | The same, stricter: 80 centipawns better than the others instead of 40 (`singular-extensions-3`) | -5 to +15 | Quick test: +2 (-12 to +15), 1,008 games, lost | Left out for now. Above 0, so it should still get a full test |
 | 2026-12-27 | Faster search with the same nodes (`faster-search-2`): no allocations, prefetching, less work in the network; 38% more nodes per second on the laptop | +20 to +35 | **Quick test: +68 (+55 to +82)**, 1,008 games, won (LLR 34.34). No full test needed: the same nodes | Merged |
 | 2026-12-27 | All of `main-candidate` against `v4` at **20+0.2**, for the release of v4.1. The user allowed more than 100 computer hours on this day | +40 to +80 | running | |
+
+## Tried without a match
+
+Dropped by the coder of `faster-search`, because they did not make the engine faster. All
+kept the same nodes. The computer was busy, so differences of about 1% are uncertain.
+
+| Date | Idea | Measured |
+|---|---|---|
+| 2026-12-27 | Static exchange evaluation only when a capture is picked | No faster than the simpler version that was kept |
+| 2026-12-27 | End the quiescence search early when no capture can reach alpha | Under 1% fewer instructions |
+| 2026-12-27 | Skip the network's output when in check | 0.02% fewer instructions |
+| 2026-12-27 | Add and remove the first piece in one pass in the network | 0.7% fewer instructions, not faster |
+| 2026-12-27 | Test for check before playing a move, so that skipped moves are not played | 3.7% fewer instructions, not faster |
+| 2026-12-27 | Keep history and killer moves in local variables | 0.8%, too little |
