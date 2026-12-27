@@ -143,6 +143,13 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       positions. Rust-In-Pieces uses 512 hidden values, 8 output layers and 3 billion
       positions, and reports about +13 Elo from its last 0.5 billion.
 
+      Data that already exists: the larger network is trained on positions from
+      Stormefish's own games first. The user decided on 2026-12-27 to go on soon after
+      that with the open data of Leela Chess Zero (<https://lczero.org/>), which the
+      engine Cinder trains on with bullet. Its README gives the licence as the Open
+      Database License. Check that, the format and which part to use first, credit the
+      source, and compare both networks in a match.
+
       After that, larger inputs, each tested on its own:
       - *King position:* the network now sees a piece on a square the same way wherever
         the king is. With king buckets, the board is divided into areas, and each area
