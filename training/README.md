@@ -8,8 +8,8 @@ uses the network in `src/network.bin`.
 |---|---|
 | `make_data.sh` | Makes the training data with `examples/selfplay.rs` |
 | `train.ipynb` | Notebook for Kaggle that runs `train.sh` |
-| `train.sh` | Builds the trainer, trains, and measures the error |
-| `trainer/` | The network and all settings (`src/main.rs`), using [bullet](https://github.com/jw1912/bullet) |
+| `train.sh` | Builds the trainer, trains a network of the chosen size, and measures the error |
+| `trainer/` | The network and the settings that stay the same (`src/main.rs`), using [bullet](https://github.com/jw1912/bullet) |
 
 The trainer is a separate program, so the engine does not depend on its libraries.
 bullet is MIT, but it brings in `sfbinpack` (GPL-3.0) and `montyformat` (AGPL-3.0),
@@ -30,11 +30,47 @@ Kaggle needs a verified phone number for internet access and GPUs.
 
    Run it with Save Version, Save & Run All. 18 million positions take about 10
    hours. Use another seed (here 2) for each file.
-2. **Training:** import `train.ipynb` in a new notebook and follow its first cell.
+2. **Training:** import `train.ipynb` in a new notebook and follow its first cell. It
+   trains on every `games-seed*.bin` that was added as input.
+
+The notebook runs one of these, with 128, 256 or 512 hidden values:
+
+```
+HIDDEN=128 training/train.sh second /kaggle/working 30 games-seed*.bin
+HIDDEN=256 training/train.sh second /kaggle/working 30 games-seed*.bin
+HIDDEN=512 training/train.sh second /kaggle/working 30 games-seed*.bin
+```
+
+`second` is the name, and 30 the number of superbatches, of about 100 million positions
+each. Without `HIDDEN`, the size is 128. The learning rate falls from `FIRST_RATE` (0.001)
+to `LAST_RATE` (0.00001), which are set in the same way.
+
+The size becomes part of the name: the network of the second command is
+`/kaggle/working/second-256/second-256.bin`. The script stops if that folder, or a
+checkpoint with that name, already exists.
+
+## Put a network in the engine
+
+1. Copy the file, such as `second-256.bin`, to `src/network.bin`.
+2. Set `HIDDEN` in `src/network.rs` to its size. If they do not fit, the engine does not
+   compile, and says so.
+3. Replace the scores in the test `known_scores` in `src/network.rs` with those that
+   `train.sh` printed at the end. This also prints them, without a graphics card:
+
+   ```
+   cargo run --release --manifest-path training/trainer/Cargo.toml -- scores src/network.bin
+   ```
+4. Run `cargo test --release --locked`. It checks that no number can overflow with the
+   weights of this network.
+5. Write the network in the log below, and its size in `README.md` and `OVERVIEW.md`.
+
+A larger network makes the engine slower, so a lower error does not mean that it plays
+better. On a laptop, compared with 128, the engine searched about 2 to 6% fewer positions
+per second with 256, and about 20% fewer with 512.
 
 ## The network
 
-(768 -> 128)x2 -> 1 with SCReLU: 768 inputs (own pieces, then the other side's; pawn
+(768 -> 128)x2 -> 1 with SCReLU, or with 256 or 512 instead of 128: 768 inputs (own pieces, then the other side's; pawn
 to king; a1 to h8), seen from both sides, with the board turned for Black. The side
 to move comes first. `trainer/src/network.rs` shows how to read `quantised.bin` and
 compute the score.
