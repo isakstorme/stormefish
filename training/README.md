@@ -1,7 +1,8 @@
 # Training a neural network
 
 Stormefish plays itself, and a small network learns to predict the score of the
-search and the result of the game. The engine does not use a network yet.
+search and the result of the game. The engine
+uses the network in `src/network.bin`.
 
 | File | Purpose |
 |---|---|
@@ -45,8 +46,8 @@ match shows whether a network plays better.
 
 ## Log
 
-Every network that was tried. Data: seeds, positions and the commit that made them.
+Every network that was tried. The files are in the `networks` release on GitHub. Data: seeds, positions and the commit that made them.
 
 | Name | Date | Data | Settings (commit) | Error, trained / other games | Match |
 |---|---|---|---|---|---|
-| first | 2026-12-27 | Seeds 2 and 3, 18 million positions each, `4acb816` | 128 hidden neurons, 30% result, 30 superbatches (`768d911`) | 0.00845 / 0.00893 | Not yet |
+| first | 2026-12-27 | Seeds 2 and 3, 18 million positions each, `4acb816` | 128 hidden neurons, 30% result, 30 superbatches (`768d911`) | 0.00845 / 0.00893 | +322 Elo at 5+0.05 against the hand-written evaluation |

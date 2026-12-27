@@ -6,7 +6,7 @@ chess GUI, and it can play on Lichess through
 
 ## Build and test
 
-You need Git and [Rust](https://rustup.rs) 1.85 or newer.
+You need Git and [Rust](https://rustup.rs) 1.86 or newer.
 
 ```sh
 git clone https://github.com/isakstorme/stormefish
@@ -244,7 +244,7 @@ more games.
 
 ## Training data
 
-For a future neural network, Stormefish can play itself and save the positions:
+To train its neural network, Stormefish can play itself and save the positions:
 
 ```sh
 cargo run --release --example selfplay -- play data/games.bin 1000000
@@ -263,7 +263,9 @@ This uses every thread and makes about 3 million positions an hour on a laptop w
 | `src/search.rs` | Search and move ordering |
 | `src/time.rs` | Time management: how long to think |
 | `src/tt.rs` | Transposition table |
-| `src/eval.rs` | Position evaluation |
+| `src/network.rs` | Position evaluation with a neural network |
+| `src/network.bin` | The network's weights |
+| `src/eval.rs` | The hand-written evaluation used before, and piece values |
 | `src/book.rs` | Opening book lookup |
 | `src/uci.rs` | UCI interface |
 | `src/types.rs` | Colours, pieces, squares and moves |
