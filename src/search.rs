@@ -20,6 +20,9 @@ const MAX_PLY: usize = 120;
 /// Quiet moves are ordered by the sum of three history scores, which must stay
 /// below the killer moves (80,000).
 const HISTORY_MAX: i32 = 16_384;
+/// The table move is singular if every other move scores more than this many
+/// centipawns below its table score.
+const SINGULAR_MARGIN: i32 = 80;
 
 /// Move ordering: the hash move first, then captures that do not lose material, killer
 /// moves, other quiet moves, and captures that do lose material. This is added to the
@@ -89,6 +92,10 @@ pub struct Searcher {
     /// Static evaluation at each ply of the current line, for the side to move
     /// there. `None` where it was in check.
     evals: [Option<i32>; MAX_PLY + 1],
+    /// A move the next call of `pvs` must leave out; see `is_singular`.
+    left_out: Option<Move>,
+    /// Depth of the current iteration.
+    root_depth: i32,
     /// Position hashes of the game so far followed by the current search path.
     path: Vec<u64>,
     /// The scored moves of every node on the current search path, one node after
@@ -124,6 +131,8 @@ impl Searcher {
             played: [None; MAX_PLY + 1],
             killers: [[None; 2]; MAX_PLY + 1],
             evals: [None; MAX_PLY + 1],
+            left_out: None,
+            root_depth: 0,
             path: Vec::new(),
             moves: Vec::new(),
             quiets: Vec::new(),
@@ -241,6 +250,7 @@ impl Searcher {
 
         for depth in 1..=max_depth {
             self.root_best = None;
+            self.root_depth = depth;
             let mut window = 25;
             let (mut alpha, mut beta) =
                 if depth >= 5 { (score - window, score + window) } else { (-INF, INF) };
@@ -339,6 +349,27 @@ impl Searcher {
             .any(|&k| k == key)
     }
 
+    /// Whether the table move is much better than every other move: a shallower
+    /// search without it stays well below its table score. The idea is described on
+    /// <https://www.chessprogramming.org/Singular_Extensions>.
+    ///
+    /// Must be called before the position is added to `path`.
+    fn is_singular(&mut self, board: &Position, entry: Entry, depth: i32, ply: usize) -> bool {
+        let score = entry.score as i32;
+        if entry.mv.is_none()
+            || depth < 8
+            || (entry.depth as i32) < depth - 3
+            || entry.bound == Bound::Upper
+            || score.abs() >= MATE_BOUND
+        {
+            return false;
+        }
+        let bound = score - SINGULAR_MARGIN;
+        self.left_out = entry.mv;
+        let others = self.pvs(board, (depth - 1) / 2, bound - 1, bound, ply, false);
+        !self.stopped && others < bound
+    }
+
     fn pvs(
         &mut self,
         board: &Position,
@@ -348,6 +379,8 @@ impl Searcher {
         ply: usize,
         null_ok: bool,
     ) -> i32 {
+        // Taken here, so it applies to this position and not to those after it.
+        let excluded = self.left_out.take();
         let in_check = !board.checkers().is_empty();
         // Cleared before any early return, so no entry from another line is left here.
         self.evals[ply] = None;
@@ -388,7 +421,10 @@ impl Searcher {
             key ^= (self.excluded.len() as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
         }
         let mut tt_move = None;
-        if let Some(entry) = self.tt.load(key) {
+        // The table is about the position with all its moves, so a search without
+        // one of them neither reads its entry nor stores one.
+        let entry = if excluded.is_none() { self.tt.load(key) } else { None };
+        if let Some(entry) = entry {
             tt_move = entry.mv;
             let s = from_tt(entry.score as i32, ply);
             if !pv_node
@@ -404,7 +440,7 @@ impl Searcher {
             }
         }
         // Without a hash move to try first, a shallower search is cheaper overall.
-        if tt_move.is_none() && depth >= 5 && ply > 0 {
+        if tt_move.is_none() && depth >= 5 && ply > 0 && excluded.is_none() {
             depth -= 1;
         }
 
@@ -414,7 +450,9 @@ impl Searcher {
             self.evals[ply] = Some(eval);
         }
         let improving = is_improving(&self.evals, ply);
-        if !pv_node && !in_check && beta.abs() < MATE_BOUND {
+        // These judge the position as a whole, so they say nothing about the other
+        // moves when one is excluded.
+        if !pv_node && !in_check && beta.abs() < MATE_BOUND && excluded.is_none() {
             // Razoring: so far behind that only captures could help.
             if depth <= 2 && eval + 250 * depth <= alpha {
                 let q = self.quiesce(board, alpha, alpha + 1, ply);
@@ -456,9 +494,29 @@ impl Searcher {
         if ply == 0 && !self.excluded.is_empty() {
             self.moves.retain(|(_, mv)| !self.excluded.contains(mv));
         }
-        let end = self.moves.len();
-        if first == end {
+        if self.moves.len() == first {
             return if in_check { ply as i32 - MATE } else { 0 };
+        }
+        if let Some(i) = self.moves[first..].iter().position(|&(_, mv)| Some(mv) == excluded) {
+            self.moves.remove(first + i);
+            if self.moves.len() == first {
+                // Not mate or stalemate: the excluded move is the only one.
+                return alpha;
+            }
+        }
+        let end = self.moves.len();
+        // Singular extension. Not in check, which is extended already: so no move
+        // gets a deeper search than its parent had. The limit on `ply` stops long
+        // forced lines from keeping their full depth.
+        let extend = match entry {
+            Some(entry) if ply > 0 && !in_check && (ply as i32) < 2 * self.root_depth => {
+                self.is_singular(board, entry, depth, ply)
+            }
+            _ => false,
+        };
+        if self.stopped {
+            self.moves.truncate(first);
+            return 0;
         }
         self.score_new_moves(board, first, tt_move, ply);
 
@@ -500,7 +558,9 @@ impl Searcher {
             let nodes_before = self.nodes;
             let mut s;
             if i == 0 {
-                s = -self.pvs(&next, depth - 1, -beta, -alpha, ply + 1, true);
+                // The table move comes first, unless it belongs to another position.
+                let extension = (extend && Some(mv) == tt_move) as i32;
+                s = -self.pvs(&next, depth - 1 + extension, -beta, -alpha, ply + 1, true);
             } else {
                 // Late move reductions.
                 let mut r = 0;
@@ -534,7 +594,9 @@ impl Searcher {
                         self.root_best = Some(mv);
                     }
                     if alpha >= beta {
-                        if quiet {
+                        // Without the excluded move, the bound is a lower one, so
+                        // beating it does not make a move good.
+                        if quiet && excluded.is_none() {
                             let quiets = std::mem::take(&mut self.quiets);
                             self.reward(board, mv, &quiets[first_quiet..], depth, ply);
                             self.quiets = quiets;
@@ -552,6 +614,9 @@ impl Searcher {
         self.quiets.truncate(first_quiet);
         if self.stopped {
             return 0;
+        }
+        if excluded.is_some() {
+            return best;
         }
 
         self.tt.store(key, Entry {
@@ -945,6 +1010,69 @@ mod tests {
         s.score_moves(&board, &mut scores, None, 2);
         assert!((40_000..=3 * HISTORY_MAX).contains(&scores[0].0), "{scores:?}");
         assert!((-3 * HISTORY_MAX..=-40_000).contains(&scores[1].0), "{scores:?}");
+    }
+
+    /// A searcher that is ready to call `pvs` directly.
+    fn at_depth(root_depth: i32) -> Searcher {
+        let mut s = Searcher::new(16, Arc::default());
+        s.root_depth = root_depth;
+        s
+    }
+
+    #[test]
+    fn excluded_search_leaves_out_the_move_and_the_table_entry() {
+        // The queen can be taken for nothing.
+        let board: Position = "4k3/8/8/3q4/8/8/8/3RK3 w - - 0 1".parse().unwrap();
+        let take: Move = "d1d5".parse().unwrap();
+        let mut s = at_depth(6);
+        let with = s.pvs(&board, 6, -INF, INF, 1, true);
+        let data = |s: &Searcher| {
+            let e = s.tt.load(board.hash()).unwrap();
+            (e.mv, e.score, e.depth, e.bound == Bound::Exact)
+        };
+        let before = data(&s);
+        assert_eq!(before.0, Some(take));
+
+        s.killers = [[None; 2]; MAX_PLY + 1];
+        s.left_out = Some(take);
+        let without = s.pvs(&board, 6, -INF, INF, 1, true);
+        assert!(without < with - 300, "{without} {with}");
+        assert_ne!(s.played[1], Some((Piece::Rook, take.to)));
+        assert_eq!(s.killers[1], [None; 2]);
+        assert!(data(&s) == before);
+        assert!(s.left_out.is_none() && s.path.is_empty());
+
+        // Nor does it store an entry where there was none.
+        let mut s = at_depth(6);
+        s.left_out = Some(take);
+        s.pvs(&board, 6, -INF, INF, 1, true);
+        assert!(s.tt.load(board.hash()).is_none());
+    }
+
+    #[test]
+    fn singular_moves() {
+        let mut s = at_depth(8);
+        let entry = |mv: &str, score| Entry {
+            mv: Some(mv.parse().unwrap()),
+            score,
+            depth: 8,
+            bound: Bound::Lower,
+        };
+        // Taking the queen is much better than anything else.
+        let board: Position = "4k3/8/8/3q4/8/8/8/3RK3 w - - 0 1".parse().unwrap();
+        let good = entry("d1d5", 400);
+        assert!(s.is_singular(&board, good, 8, 1));
+        // Too shallow, too old, only an upper bound, or a mate score.
+        assert!(!s.is_singular(&board, good, 7, 1));
+        assert!(!s.is_singular(&board, Entry { depth: 4, ..good }, 8, 1));
+        assert!(!s.is_singular(&board, Entry { bound: Bound::Upper, ..good }, 8, 1));
+        assert!(!s.is_singular(&board, entry("d1d5", (MATE - 5) as i16), 8, 1));
+        // Many moves are about as good as the table move.
+        assert!(!s.is_singular(&Position::default(), entry("e2e4", 0), 8, 1));
+        // The only legal move is singular, and leaving it out is not stalemate.
+        let board: Position = "7k/8/8/8/8/1r6/7p/K7 w - - 0 1".parse().unwrap();
+        assert_eq!(board.legal_moves().len(), 1);
+        assert!(s.is_singular(&board, entry("a1a2", -900), 8, 1));
     }
 
     #[test]
