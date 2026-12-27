@@ -143,6 +143,20 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       positions. Rust-In-Pieces uses 512 hidden values, 8 output layers and 3 billion
       positions, and reports about +13 Elo from its last 0.5 billion.
 
+      After that, larger inputs, each tested on its own:
+      - *King position:* the network now sees a piece on a square the same way wherever
+        the king is. With king buckets, the board is divided into areas, and each area
+        has its own weights for the king standing there. Mirroring the board when the
+        king is on one half saves half of the weights. This needs many more positions,
+        and the hidden values must be computed again when the king changes area. See
+        <https://www.chessprogramming.org/NNUE>.
+      - *Attacks:* also tell the network which piece attacks or defends which. A larger
+        step, and slower to update.
+
+      The bots of the engine Esper, rated about 3000 in bullet, describe 16 king buckets
+      with mirroring, attacks, 1024 hidden values and outputs chosen by material in their
+      Lichess profiles (<https://lichess.org/@/Devilfish3030>, read on 2026-12-27).
+
       Document where data and weights come from, and keep the training settings in
       the repository, so a network can be made again. Cloud matches (above) would help.
 - [ ] **Build the bot for its own processor:** `scripts/run_bot.sh` makes a general
@@ -160,7 +174,8 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
 - [ ] **Low clock without increment:** with the bot's 200 ms `Move Overhead`, the
       engine gets only about 1 ms per move below roughly 6 seconds. Find a better
       balance between strength and losing on time. Test with a clock
-      without increment, such as `10+0`.
+      without increment, such as `10+0`. In six lost 1+0 games on 2026-12-27, the
+      bot still had 13 to 24 seconds left when it was mated.
 - [x] **King danger** (`src/eval.rs`): open files, pawn storms, weak squares next to
       the king and safe checks, with weights fitted to Stockfish's evaluations.
       Penalising missing pawns in front of the king with hand-picked weights did not
