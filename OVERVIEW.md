@@ -49,13 +49,14 @@ the helpers stop when it is done. In tests, 4 threads beat 1 thread by about
 | --- | --- |
 | Check extension | One ply deeper when in check. |
 | Internal iterative reduction | One ply shallower at depth 5+ when the table has no move to try first. |
+| Razoring | Depth 1 and 2: if the evaluation is 250 centipawns per ply or more below alpha, only search captures, and stop if they do not help. |
 | Reverse futility pruning | Depth 6 or less: stop if the evaluation beats beta by 80 centipawns per ply. |
 | Null move pruning | Depth 3+: if passing the turn still beats beta, stop. The reduction is 3 + depth/4. Not used when the side to move has only pawns and king, because of zugzwang. |
 | Late move pruning | Depth 4 or less: skip quiet moves once more than 4 + 2·depth² have been tried. |
 | Futility pruning | Depth 5 or less: skip quiet moves when the evaluation is at least 100 + 100·depth centipawns below alpha. |
 | Late move reductions | Depth 3+: quiet moves from the fourth onwards are searched shallower, by an amount that grows with ln(depth)·ln(move number). |
 | Delta pruning | Quiescence only: skip captures that cannot reach alpha even with a 200 centipawn margin. |
-| SEE pruning | Quiescence only: skip captures that lose material. |
+| SEE pruning | Depth 6 or less: skip moves that lose more than 60 centipawns per ply (quiet moves) or 100 (captures) by static exchange. In quiescence: skip every capture that loses material. |
 
 **Move ordering.** Alpha-beta cuts off more when good moves come first. The
 order is:
@@ -75,7 +76,8 @@ plays out all recaptures on the target square, least valuable piece first.
 
 **Stopping.** The search checks the deadline from `src/time.rs` every 1,024
 nodes. When playing on a clock, it also stops early if there is only one legal
-move or it has found a mate that deeper search cannot improve.
+move or it has found a mate that deeper search cannot improve, and thinks for a shorter or
+longer time depending on how clear the best move is.
 
 ### `src/time.rs`: time management
 
@@ -85,6 +87,16 @@ iteration) and a hard limit (stop immediately). It plans for 30 more moves unles
 told otherwise, adds three quarters of the increment, and normally never plans
 more than a quarter of the clock for one move. It also sets aside time for lag
 on every remaining move that the increment does not cover.
+
+On a clock, `patience` then stretches or shortens the soft limit after each iteration, by
+two signs of how clear the choice is:
+
+- **Has the best move changed?** Twice the time right after a change, falling to 0.85 times
+  after four iterations with the same move.
+- **How much of the search went into it?** 1.35 times the time at a share of 50%, unchanged
+  at about 65%, and 0.4 times at 95%, as when taking back a queen.
+
+The hard limit does not change, so this cannot lose a game on time.
 
 ### `src/tt.rs`: transposition table
 
@@ -331,6 +343,16 @@ to play another round. SPRT is only checked between rounds, so a match can play 
 more games than needed. A pull request that changes the workflow plays 40 fast games of
 the engine against itself, to check that it still works.
 
+### `scripts/cloud_hours.sh`: how much was used
+
+Adds up the running time of all matches on GitHub in one day, since the agents may use at
+most 100 computer hours a day (see `CLAUDE.md`).
+
+### `.github/workflows/test.yml`: tests on GitHub
+
+Runs `cargo test` and the bench for every pull request, and for every push to `main` and
+`main-candidate`. `main` only accepts a pull request that passed.
+
 ### `.github/workflows/rating.yml`: rating on the CCRL scale
 
 Builds one version and plays it against the engines in `scripts/opponents.txt`, in three
@@ -353,7 +375,9 @@ is safe to run again.
 ### `scripts/run_bot.sh`
 
 Asks for and checks the Lichess token on the first run, builds the engine, copies
-the configuration into `lichess-bot/` and starts the bot.
+the configuration into `lichess-bot/` and starts the bot. A bot that is already running
+finishes its game first. While the bot runs, the computer does not go to sleep by itself.
+`scripts/run_bot_matchmaking.sh` does the same, and also challenges other bots.
 
 ## Data and configuration
 
@@ -367,6 +391,10 @@ the configuration into `lichess-bot/` and starts the bot.
 | `.gitignore` | Keeps build output, downloaded games, tokens and the `lichess-bot/` checkout out of git. |
 | `README.md` | Setup and usage. |
 | `CLAUDE.md` | Commands and rules for Claude Code. |
+| `.claude/agents/` | The roles of the agents that improve the engine: planner, coder and reviewer. |
+| `.claude/settings.json` | Commands that Claude Code may not run, such as merging into `main`. |
+| `docs/experiments.md` | Every change the agents tried, with a forecast and the result. |
+| `docs/strength.md` | Measured ratings of each version. |
 | `LICENSE` | MIT licence. |
 
 Three things exist locally but are not in git: `lichess.token` (secret),
@@ -391,10 +419,10 @@ bottom of each file:
 | `src/position.rs` | Castling, en passant and promotion, equal hashes for equal positions, null moves, and refusing invalid FEN |
 | `src/movegen.rs` | Legal moves in tricky positions, and whether a game is won or drawn |
 | `src/san.rs` | Reading and writing moves like Nf3 |
-| `src/search.rs` | Finding mates (also with four threads), positions without legal moves, exchange evaluation, and repetition |
+| `src/search.rs` | Finding mates (also with four threads), positions without legal moves, exchange evaluation, repetition, and the scores of continuation history |
 | `src/network.rs` | The score equals that of a slow and simple calculation, in every puzzle position and after every legal move from it. Some scores computed by a separate program. The weights are small enough for the short numbers used |
 | `src/eval.rs` | The hand-written evaluation: symmetry between colours, dangers to a king, passed and doubled pawns, and insufficient material |
-| `src/time.rs` | Never planning more time than is left, and keeping some back for lag |
+| `src/time.rs` | Never planning more time than is left, keeping some back for lag, and less time for a clear move |
 | `src/tt.rs` | Packing of table entries |
 | `src/book.rs` | Move picking, position keys, and that every move in the book is legal |
 | `src/bench.rs` | The node count is the same twice in a row |
