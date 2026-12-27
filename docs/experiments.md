@@ -19,8 +19,9 @@ last version, or a new network wins:
 
 Largest possible gain first:
 
-1. A larger network (256 and 512 hidden values), trained on positions from v4
-2. More positions from the newest version, and output layers chosen by the number of pieces
+1. The network trained on Leela's games: longer training, less weight on the result, output
+   layers chosen by the number of pieces, then the position of the king
+2. A better `own-games` network, from all own positions (seeds 2 to 5)
 3. The numbers in the search, chosen again for the network: margins and reductions
 4. Smaller: unused time in games without increment, and the transposition table
 
@@ -39,8 +40,9 @@ Largest possible gain first:
 | 2026-12-27 | All of `main-candidate` against `v4` at **20+0.2**, for the release of v4.1. The user allowed more than 100 computer hours on this day | +40 to +80 | **+73 (+62 to +85)**, 1,008 games, won (LLR 10.26), no losses on time | Release |
 | 2026-12-27 | Full test of the stricter singular extensions, on top of v4.1 (`singular-extensions-4`), at most 8,000 games; bench 4.08M to 5.53M nodes. The user allowed more than 100 computer hours on this day | -5 to +10 | **+6 (+2 to +10)**, 8,028 games, won (LLR 3.94), no losses on time | Merged |
 | 2026-12-27 | Correct the evaluation by how wrong it was before with the same pawns (`correction-history`); bench 5.53M to 5.72M nodes | +3 to +15 | Quick test: +10 (-3 to +23), 1,008 games. **Full test: +19 (+11 to +27)**, 2,016 games, won (LLR 4.60) | Merged. Next to try: more weight for new results, and a limit of 100 centipawns |
-| 2026-12-28 | Network with 256 hidden values, trained on about 2 billion positions from Leela's games, scores scaled by 190 (`leela-256`); 6.11M nodes | +40 to +120 | **Quick test: +175 (+157 to +194)**, 1,008 games | 512 is better, so the full test is for that one. Plays against it at 5+0.05 |
-| 2026-12-28 | The same with 512 hidden values (`leela-512`): lower error, but fewer positions per second; 5.59M nodes | +50 to +140 | **Quick test: +226 (+207 to +247)**, 1,008 games. Full test running | |
+| 2026-12-28 | Network with 256 hidden values, trained on about 2 billion positions from Leela's games, scores scaled by 190 (`leela-256`); 6.11M nodes | +40 to +120 | **Quick test: +175 (+157 to +194)**, 1,008 games | Not used: 512 is stronger |
+| 2026-12-28 | The same with 512 hidden values (`leela-512`): lower error, but fewer positions per second; 5.59M nodes | +50 to +140 | **Quick test: +226 (+207 to +247)**, 1,008 games. **Full test: +226 (+208 to +245)**, 1,008 games, won (LLR 24.57). Against `leela-256` at 5+0.05: +35 (+22 to +48), 1,008 games, won | Merged, with the build option `own-games` for the network before |
+| 2026-12-28 | The same 512 network trained for 120 superbatches instead of 30 (`leela-long`), against the shorter one | +10 to +30 | Training | |
 
 ## Merged without a match
 

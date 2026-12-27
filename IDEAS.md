@@ -157,6 +157,9 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       trained on Leela's data, for strength, and another only on Stormefish's own games.
       Everything else is shared. Choose at build time, for example with a Cargo feature
       `own-games` that also sets the size and scale, and let the tests cover both.
+      Done on 2026-12-28. Rule: both networks have the same structure, and only their
+      size and scale differ. If the structure changes, train both again. If that would
+      need two versions of the code, ask the user about removing `own-games`.
 
       After that, larger inputs, each tested on its own:
       - *King position:* the network now sees a piece on a square the same way wherever
