@@ -4,9 +4,10 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
-use std::io::{BufRead, BufReader, BufWriter, Write};
+use std::io::{BufReader, BufWriter, Write};
 
 use stormefish::book::key;
+use stormefish::pgn::{Game, read_games};
 use stormefish::position::Position;
 use stormefish::san::parse_san;
 use stormefish::types::Color;
@@ -22,31 +23,21 @@ struct Builder {
 }
 
 impl Builder {
-    fn add(&mut self, tags: &HashMap<String, String>, movetext: &str) {
-        let tag = |name: &str| tags.get(name).map_or("", String::as_str);
-        let is_player = |name: &str| tag(name).eq_ignore_ascii_case(&self.player);
+    fn add(&mut self, game: &Game) {
+        let is_player = |name: &str| game.tag(name).eq_ignore_ascii_case(&self.player);
         let us = match (is_player("White"), is_player("Black")) {
             (true, false) => Color::White,
             (false, true) => Color::Black,
             _ => return self.skipped += 1,
         };
-        if !matches!(tag("Variant"), "" | "Standard") || tags.contains_key("FEN") {
-            return self.skipped += 1;
-        }
-        if is_ultrabullet(tag("TimeControl")) {
+        if !game.is_standard() || game.is_ultrabullet() {
             return self.skipped += 1;
         }
 
-        let text = strip_comments(movetext);
-        let sans = text
-            .split_whitespace()
-            .map(|t| t.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.'))
-            .map(|t| t.trim_end_matches(['!', '?']))
-            .filter(|t| t.starts_with(|c: char| c.is_ascii_alphabetic()));
         let mut board = Position::default();
-        for san in sans.take(self.max_ply) {
+        for san in game.moves().iter().take(self.max_ply) {
             let Some(mv) = parse_san(&board, san) else {
-                eprintln!("warning: cannot read move {san:?} in {}", tag("Site"));
+                eprintln!("warning: cannot read move {san:?} in {}", game.tag("Site"));
                 break;
             };
             if board.side_to_move() == us {
@@ -58,32 +49,6 @@ impl Builder {
     }
 }
 
-/// Lichess's definition: under 30 seconds, counting 40 moves of increment.
-/// Openings at that speed are mostly premoves.
-fn is_ultrabullet(time_control: &str) -> bool {
-    let parsed = time_control
-        .split_once('+')
-        .and_then(|(base, inc)| Some((base.parse::<u32>().ok()?, inc.parse::<u32>().ok()?)));
-    parsed.is_some_and(|(base, inc)| base + 40 * inc < 30)
-}
-
-/// Removes `{...}` comments, `(...)` variations and `$n` glyphs.
-fn strip_comments(text: &str) -> String {
-    let (mut out, mut brace, mut paren) = (String::new(), false, 0);
-    for c in text.chars() {
-        match c {
-            '}' => brace = false,
-            _ if brace => {}
-            '{' => brace = true,
-            '(' => paren += 1,
-            ')' => paren -= 1,
-            _ if paren == 0 => out.push(c),
-            _ => {}
-        }
-    }
-    out
-}
-
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [input, player, output, rest @ ..] = args.as_slice() else {
@@ -93,27 +58,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let min_games: u64 = rest.get(1).map_or(Ok(3), |s| s.parse())?;
 
     let mut builder = Builder { player: player.clone(), max_ply, ..Default::default() };
-    let (mut tags, mut movetext) = (HashMap::new(), String::new());
-    for line in BufReader::new(File::open(input)?).lines() {
-        let line = line?;
-        if line.starts_with('[') && line.ends_with(']') {
-            // A tag after movetext starts the next game.
-            if !movetext.trim().is_empty() {
-                builder.add(&tags, &movetext);
-                tags.clear();
-                movetext.clear();
-            }
-            if let Some((name, value)) = line[1..line.len() - 1].split_once(' ') {
-                tags.insert(name.to_owned(), value.trim_matches('"').to_owned());
-            }
-        } else {
-            movetext += &line;
-            movetext.push(' ');
-        }
-    }
-    if !movetext.trim().is_empty() {
-        builder.add(&tags, &movetext);
-    }
+    read_games(BufReader::new(File::open(input)?), |game| builder.add(game))?;
 
     let mut out = BufWriter::new(File::create(output)?);
     writeln!(
