@@ -52,7 +52,7 @@ checkpoint with that name, already exists.
 ## On games of Leela Chess Zero
 
 With `leela` instead of files, `train.sh` downloads positions that Leela Chess Zero played
-and that are used to train Stockfish. No network made from them is in the engine yet. In a
+and that are used to train Stockfish. The network in the engine is made from them. In a
 Kaggle notebook with a GPU and Internet on, without any input:
 
 ```
