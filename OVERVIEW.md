@@ -148,10 +148,10 @@ longer time depending on how clear the best move is.
 
 `Limits` holds what a `go` command asked for: depth, nodes, time per move or the
 clock. `Limits::budget` turns that into a soft limit (do not start another
-iteration) and a hard limit (stop immediately). It plans for 30 more moves unless
+iteration) and a hard limit (stop immediately). It plans for 22 more moves unless
 told otherwise, adds three quarters of the increment, and normally never plans
 more than a quarter of the clock for one move. It also sets aside time for lag
-on every remaining move that the increment does not cover.
+that the increment does not cover, for 30 more moves.
 
 On a clock, `patience` then stretches or shortens the soft limit after each iteration, by
 two signs of how clear the choice is:
