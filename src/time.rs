@@ -37,9 +37,23 @@ impl Limits {
     }
 }
 
+/// How much of the soft limit to use on a clock, when the last `stable` iterations did
+/// not change the best move. A new best move may well be replaced again, so it is worth
+/// another iteration; one that has survived several is probably right.
+pub fn patience(stable: usize) -> f64 {
+    const PATIENCE: [f64; 5] = [2.0, 1.5, 1.2, 1.0, 0.85];
+    PATIENCE[stable.min(PATIENCE.len() - 1)]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_settled_move_gets_less_time() {
+        assert!((0..10).all(|stable| patience(stable) >= patience(stable + 1)));
+        assert!(patience(0) > 1.0 && patience(100) < 1.0);
+    }
 
     #[test]
     fn reserves_time_for_lag_without_increment() {
