@@ -22,7 +22,7 @@ Largest possible gain first:
 1. A larger network (256 and 512 hidden values), trained on positions from v4
 2. More positions from the newest version, and output layers chosen by the number of pieces
 3. The numbers in the search, chosen again for the network: margins and reductions
-4. Smaller: the full test of the stricter singular extensions, and the transposition table
+4. Smaller: unused time in games without increment, and the transposition table
 
 ## Results
 
@@ -37,7 +37,7 @@ Largest possible gain first:
 | 2026-12-27 | The same, stricter: 80 centipawns better than the others instead of 40 (`singular-extensions-3`) | -5 to +15 | Quick test: +2 (-12 to +15), 1,008 games, lost | Left out for now. Above 0, so it should still get a full test |
 | 2026-12-27 | Faster search with the same nodes (`faster-search-2`): no allocations, prefetching, less work in the network; 38% more nodes per second on the laptop | +20 to +35 | **Quick test: +68 (+55 to +82)**, 1,008 games, won (LLR 34.34). No full test needed: the same nodes | Merged |
 | 2026-12-27 | All of `main-candidate` against `v4` at **20+0.2**, for the release of v4.1. The user allowed more than 100 computer hours on this day | +40 to +80 | **+73 (+62 to +85)**, 1,008 games, won (LLR 10.26), no losses on time | Release |
-| 2026-12-27 | Full test of the stricter singular extensions, on top of v4.1 (`singular-extensions-4`), at most 8,000 games; bench 4.08M to 5.53M nodes. The user allowed more than 100 computer hours on this day | -5 to +10 | running | |
+| 2026-12-27 | Full test of the stricter singular extensions, on top of v4.1 (`singular-extensions-4`), at most 8,000 games; bench 4.08M to 5.53M nodes. The user allowed more than 100 computer hours on this day | -5 to +10 | **+6 (+2 to +10)**, 8,028 games, won (LLR 3.94), no losses on time | Merged |
 
 ## Merged without a match
 
@@ -46,6 +46,7 @@ The bench nodes are the same, so only the speed can change.
 | Date | Change | Speed |
 |---|---|---|
 | 2026-12-27 | Room for networks of 256 and 512 hidden values, and a faster output and update of the network | 128: +5% (uncertain, 1.8% fewer instructions). Against the old 128: 256 the same, 512 -18% |
+| 2026-12-27 | A book of positions searched in advance (`BookFile`, `examples/build_book.rs`): off, and no book is made yet | The same |
 
 ## Tried without a match
 
