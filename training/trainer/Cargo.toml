@@ -9,11 +9,18 @@ publish = false
 
 [dependencies]
 bulletformat = "1.8.0"
+# GPL-3.0, already a dependency of bullet. Only for the trainer, never for the engine.
+sfbinpack = "0.6.5"
 
 [dependencies.bullet]
 git = "https://github.com/jw1912/bullet"
 rev = "ba82af5be80205abb930a9f94a7024d7ecd3ea6a"
 package = "bullet_lib"
+
+# For the trait of the data loaders.
+[dev-dependencies.bullet-trainer]
+git = "https://github.com/jw1912/bullet"
+rev = "ba82af5be80205abb930a9f94a7024d7ecd3ea6a"
 
 [features]
 cuda = ["bullet/cuda"]

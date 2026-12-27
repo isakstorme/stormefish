@@ -12,8 +12,8 @@ uses the network in `src/network.bin`.
 | `trainer/` | The network and the settings that stay the same (`src/main.rs`), using [bullet](https://github.com/jw1912/bullet) |
 
 The trainer is a separate program, so the engine does not depend on its libraries.
-bullet is MIT, but it brings in `sfbinpack` (GPL-3.0) and `montyformat` (AGPL-3.0),
-readers for data we do not use. So build the trainer yourself, and do not publish the
+bullet is MIT, but it brings in `sfbinpack` (GPL-3.0), which reads the games of Leela, and
+`montyformat` (AGPL-3.0), a reader for data we do not use. So build the trainer yourself, and do not publish the
 built program as MIT.
 
 ## On Kaggle
@@ -48,6 +48,59 @@ to `LAST_RATE` (0.00001), which are set in the same way.
 The size becomes part of the name: the network of the second command is
 `/kaggle/working/second-256/second-256.bin`. The script stops if that folder, or a
 checkpoint with that name, already exists.
+
+## On games of Leela Chess Zero
+
+With `leela` instead of files, `train.sh` downloads positions that Leela Chess Zero played
+and that are used to train Stockfish. No network made from them is in the engine yet. In a
+Kaggle notebook with a GPU and Internet on, without any input:
+
+```
+!git clone -q --depth 1 --branch main https://github.com/isakstorme/stormefish /tmp/stormefish
+!HIDDEN=256 LEELA_GB=1 /tmp/stormefish/training/train.sh leela-trial /kaggle/working 1 leela
+!HIDDEN=256 /tmp/stormefish/training/train.sh leela /kaggle/working 30 leela
+```
+
+The second line is a trial with the first GB, the third the real training. It needs 11 GB in
+`/tmp`, and nothing of the data is written to `/kaggle/working`.
+
+- **File:** `test80-2022-08-aug-16tb7p.v6-dd.min.binpack` (10.8 GB) from
+  [official-stockfish/master-binpacks](https://huggingface.co/datasets/official-stockfish/master-binpacks):
+  by its name, Leela's run T80 of August 2022. For a position it stores the score, the
+  result, the move and the ply. At 2.85 bytes each, that is about 3.8 billion, of which about
+  2.2 billion are left after the filter, or 22 superbatches.
+- **Not T90 or T91:** the author of
+  [this set](https://huggingface.co/datasets/adamtwiss/t91-binpacks-filtered) measured networks
+  from T91 64 to 100 Elo weaker than from as many positions of T80.
+- **Filter:** as for our own games (no check, capture or promotion), and no score of 100 pawns
+  or more. About 11% are also marked in the file to be skipped.
+- **Kept apart:** one block of 1 MB in 200, which `evaluate` uses.
+- **Speed:** unpacking gave about 4 million positions a second with 4 threads on a laptop,
+  so it can hold back a fast graphics card.
+
+**Scale.** A score of 280 in this file means what 400 means in training on our own games: an
+expected result of 73%. So the target is 70% `sigmoid(score / 280)` and 30% the result. The
+errors cannot be compared with those of our own games. The scores of such a network will be
+larger: on the same positions with 20 pieces or more, half of Leela's are above 153 (219 on
+the scale of the engine), and half of those of the network `first` above 79. The limits in
+the search are in centipawns, so compare the scores before a match. `SCALE` in
+`src/network.rs` can bring them back to the old size without a new training.
+
+**Licence.** The data is under the [Open Database License
+1.0](https://opendatacommons.org/licenses/odbl/1-0/), its contents under the [Database
+Contents License 1.0](https://opendatacommons.org/licenses/dbcl/1-0/)
+([source](https://storage.lczero.org/files/training_data/LICENSE.txt)). When a network made
+from it is published, in the engine or in a release, add this to `README.md` and to the
+release (not legal advice):
+
+> The neural network was trained on positions from self-play games of
+> [Leela Chess Zero](https://lczero.org/). It contains information from the
+> [Leela Chess Zero training data](https://storage.lczero.org/files/training_data/), which is
+> made available under the [Open Database License (ODbL)
+> 1.0](https://opendatacommons.org/licenses/odbl/1-0/), as converted by the Stockfish project in
+> [master-binpacks](https://huggingface.co/datasets/official-stockfish/master-binpacks).
+> The scripts that select the positions are in
+> [training](https://github.com/isakstorme/stormefish/tree/main/training).
 
 ## Put a network in the engine
 
