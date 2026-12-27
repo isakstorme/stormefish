@@ -25,7 +25,7 @@ const QB: i32 = 64;
 /// Converts the output to centipawns.
 const SCALE: i64 = 400;
 /// Keeps scores away from those that mean mate.
-const MAX_SCORE: i64 = 20_000;
+pub(crate) const MAX_SCORE: i64 = 20_000;
 
 type Values = [i16; HIDDEN];
 

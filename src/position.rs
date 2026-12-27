@@ -34,6 +34,7 @@ pub struct Position {
     /// Pieces of the side to move that shield their king from a slider.
     pinned: BitBoard,
     hash: u64,
+    pawn_hash: u64,
 }
 
 impl Default for Position {
@@ -56,6 +57,7 @@ impl Position {
         checkers: BitBoard::EMPTY,
         pinned: BitBoard::EMPTY,
         hash: 0,
+        pawn_hash: 0,
     };
 
     pub fn side_to_move(&self) -> Color {
@@ -122,6 +124,11 @@ impl Position {
     /// passant, but not the move counters.
     pub fn hash(&self) -> u64 {
         self.hash
+    }
+
+    /// Identifies the squares of the pawns of both colours, and nothing else.
+    pub fn pawn_hash(&self) -> u64 {
+        self.pawn_hash
     }
 
     pub(crate) fn can_castle(&self, color: Color, wing: usize) -> bool {
@@ -239,12 +246,16 @@ impl Position {
         self.squares[sq.index()] = None;
     }
 
-    /// Flips a piece on a square in the bitboards and the hash.
+    /// Flips a piece on a square in the bitboards and the hashes.
     fn toggle(&mut self, color: Color, piece: Piece, sq: Square) {
         let bit = BitBoard::from_square(sq);
         self.colors[color as usize] ^= bit;
         self.pieces[piece as usize] ^= bit;
-        self.hash ^= KEYS.pieces[color as usize][piece as usize][sq.index()];
+        let key = KEYS.pieces[color as usize][piece as usize][sq.index()];
+        self.hash ^= key;
+        if piece == Piece::Pawn {
+            self.pawn_hash ^= key;
+        }
     }
 
     fn set_castling(&mut self, rights: u8) {
@@ -554,6 +565,41 @@ mod tests {
         assert_ne!(a.hash(), after(START_FEN, "g1f3 g8f6 b1c3").hash());
         // Same pieces, but White can no longer castle.
         assert_ne!(a.hash(), after(START_FEN, "g1f3 g8f6 b1c3 b8c6 h1g1 a7a6 g1h1 a6a5").hash());
+    }
+
+    #[test]
+    fn pawn_hash_knows_only_the_pawns() {
+        let slow = |position: &Position| {
+            let mut hash = 0;
+            for color in [Color::White, Color::Black] {
+                for sq in position.colored_pieces(color, Piece::Pawn) {
+                    hash ^= KEYS.pieces[color as usize][Piece::Pawn as usize][sq.index()];
+                }
+            }
+            hash
+        };
+        // Every kind of move that changes the pawns: a push, a capture by a pawn and of a
+        // pawn, en passant, and a promotion with and without a capture.
+        for (fen, moves) in [
+            (START_FEN, "e2e4 d7d5 e4d5 d8d5 b1c3 d5d2 c1d2 g8f6"),
+            (START_FEN, "e2e4 a7a6 e4e5 d7d5 e5d6 e8d7"),
+            ("1n5k/P7/8/8/8/8/p7/7K w - - 0 1", "a7b8q h8h7 h1h2 a2a1n"),
+        ] {
+            let mut position: Position = fen.parse().unwrap();
+            for mv in moves.split(' ') {
+                position.play(mv.parse().unwrap());
+                assert_eq!(position.pawn_hash(), slow(&position), "{fen} {mv}");
+            }
+        }
+        // Other pieces, the side to move and castling rights do not matter.
+        let start = Position::default().pawn_hash();
+        assert_eq!(after(START_FEN, "g1f3 g8f6 h1g1").pawn_hash(), start);
+        assert_eq!(Position::default().null_move().unwrap().pawn_hash(), start);
+        // The squares and the colours do.
+        let hash = |fen| after(fen, "").pawn_hash();
+        assert_ne!(after(START_FEN, "e2e3").pawn_hash(), start);
+        assert_ne!(hash("4k3/8/8/8/4P3/8/8/4K3 w - - 0 1"), hash("4k3/8/8/8/4p3/8/8/4K3 w - - 0 1"));
+        assert_eq!(hash("4k3/8/8/8/8/8/8/4K3 w - - 0 1"), 0);
     }
 
     #[test]
