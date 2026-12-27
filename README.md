@@ -55,6 +55,23 @@ cargo test --release
 
 GitHub also runs the tests on every pull request.
 
+### Profile-guided build
+
+`scripts/build_pgo.sh` builds the engine with
+[profile-guided optimization](https://doc.rust-lang.org/rustc/profile-guided-optimization.html):
+it records which code the engine uses most, and builds it again with that knowledge. It
+plays the same moves. So far it is an experiment: on the one computer tested it was about
+6% **slower** than the normal build, so use `cargo build --release`.
+
+```sh
+rustup component add llvm-tools      # once
+scripts/build_pgo.sh                 # engine: target/pgo/stormefish
+scripts/build_pgo.sh ~/stormefish    # or another file
+```
+
+It takes about a minute. To see whether it helps on your computer, compare the speed in
+`bench` a few times.
+
 ## Play against it
 
 ```sh

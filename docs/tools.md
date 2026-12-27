@@ -137,6 +137,21 @@ request that changes these files plays 10 fast games against each engine.
 Rebuilds the book from a PGN file, or downloads the games from Lichess first. It
 writes to a temporary file, so a failed run does not damage the existing book.
 
+### `scripts/build_pgo.sh`: profile-guided build
+
+Builds the engine with profile-guided optimization, as described in the
+[rustc book](https://doc.rust-lang.org/rustc/profile-guided-optimization.html). An engine
+that counts how often each piece of code runs first searches the bench positions, and then
+three others with four threads and a larger table. The compiler uses the counts to decide,
+for example, what to inline and which code to keep together. The script fails if the bench
+does not count the same nodes as in a normal build. Everything is built in `target/pgo/`.
+
+Nothing uses it yet, because it was slower: a median of 5.7% in 32 pairs of bench runs
+(Rust 1.99, Intel i5-8350U, 2026-12-27). In a simulation with cachegrind it ran 4% fewer
+instructions, but guessed 33% more branches wrong. One reason is `pick` in
+`src/search.rs`, which finds the best move left: a normal build does it almost without
+branches, and the profile makes the compiler use them.
+
 ### `scripts/setup.sh`
 
 Prepares a fresh clone for Lichess: checks the required tools, builds the engine
