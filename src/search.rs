@@ -85,6 +85,11 @@ pub struct Searcher {
     evals: [Option<i32>; MAX_PLY + 1],
     /// Position hashes of the game so far followed by the current search path.
     path: Vec<u64>,
+    /// The scored moves of every node on the current search path, one node after
+    /// another. Sharing one list saves an allocation for each node.
+    moves: Vec<(i32, Move)>,
+    /// The quiet moves searched so far, for the same nodes.
+    quiets: Vec<Move>,
     evaluator: Evaluator,
     stop: Arc<AtomicBool>,
     stopped: bool,
@@ -110,6 +115,8 @@ impl Searcher {
             killers: [[None; 2]; MAX_PLY + 1],
             evals: [None; MAX_PLY + 1],
             path: Vec::new(),
+            moves: Vec::new(),
+            quiets: Vec::new(),
             evaluator: Evaluator::new(MAX_PLY),
             stop,
             stopped: false,
@@ -191,6 +198,8 @@ impl Searcher {
         self.nodes = 0;
         self.stopped = false;
         self.path = game.to_vec();
+        self.moves.clear();
+        self.quiets.clear();
         self.killers = [[None; 2]; MAX_PLY + 1];
         for h in self.history.iter_mut().flatten().flatten() {
             *h /= 4;
@@ -412,19 +421,23 @@ impl Searcher {
             }
         }
 
-        let moves = board.legal_moves();
-        if moves.is_empty() {
+        // This node's moves are `self.moves[first..end]`. The nodes below it add theirs
+        // after them, and take them off again.
+        let first = self.moves.len();
+        board.generate_moves(|set| self.moves.extend(set.moves().map(|mv| (0, mv))));
+        let end = self.moves.len();
+        if first == end {
             return if in_check { ply as i32 - MATE } else { 0 };
         }
-        let mut scored = self.score_moves(board, &moves, tt_move, ply);
+        self.score_new_moves(board, first, tt_move, ply);
 
         let old_alpha = alpha;
         let mut best = -INF;
         let mut best_move = None;
-        let mut quiets: Vec<Move> = Vec::new();
+        let first_quiet = self.quiets.len();
         self.path.push(board.hash());
-        for i in 0..scored.len() {
-            let mv = pick(&mut scored, i);
+        for i in 0..end - first {
+            let mv = pick(&mut self.moves[first..end], i);
             let quiet = !board.is_capture(mv) && mv.promotion.is_none();
             let mut next = board.clone();
             next.play(mv);
@@ -435,7 +448,7 @@ impl Searcher {
                 // position, very rarely change the result.
                 let limit = 4 + depth * depth * 2;
                 let limit = if improving { limit } else { limit / 2 };
-                if depth <= 4 && quiets.len() as i32 > limit {
+                if depth <= 4 && (self.quiets.len() - first_quiet) as i32 > limit {
                     continue;
                 }
                 if depth <= 5 && eval + 100 + 100 * depth <= alpha {
@@ -490,17 +503,21 @@ impl Searcher {
                     }
                     if alpha >= beta {
                         if quiet {
-                            self.reward(board, mv, &quiets, depth, ply);
+                            let quiets = std::mem::take(&mut self.quiets);
+                            self.reward(board, mv, &quiets[first_quiet..], depth, ply);
+                            self.quiets = quiets;
                         }
                         break;
                     }
                 }
             }
             if quiet {
-                quiets.push(mv);
+                self.quiets.push(mv);
             }
         }
         self.path.pop();
+        self.moves.truncate(first);
+        self.quiets.truncate(first_quiet);
         if self.stopped {
             return 0;
         }
@@ -551,26 +568,25 @@ impl Searcher {
             }
         }
         let mut best = -INF;
-        let moves = if in_check {
-            let moves = board.legal_moves();
-            if moves.is_empty() {
+        let first = self.moves.len();
+        if in_check {
+            board.generate_moves(|set| self.moves.extend(set.moves().map(|mv| (0, mv))));
+            if self.moves.len() == first {
                 return ply as i32 - MATE;
             }
-            moves
         } else {
             best = self.evaluator.evaluate(board, ply);
             if best >= beta {
                 return best;
             }
             alpha = alpha.max(best);
-            noisy_moves(board)
-        };
+            add_noisy_moves(board, &mut self.moves);
+        }
+        let end = self.moves.len();
         let stand_pat = best;
-        // The stored move may be quiet; only noisy moves are searched here.
-        let tt_move = tt_move.filter(|m| moves.contains(m));
-        let mut scored = self.score_moves(board, &moves, tt_move, ply);
-        for i in 0..scored.len() {
-            let mv = pick(&mut scored, i);
+        self.score_new_moves(board, first, tt_move, ply);
+        for i in 0..end - first {
+            let mv = pick(&mut self.moves[first..end], i);
             if !in_check {
                 // Even winning the piece outright would not reach alpha.
                 if mv.promotion.is_none() && stand_pat + victim_value(board, mv) + 200 <= alpha {
@@ -585,7 +601,8 @@ impl Searcher {
             self.played[ply] = moved(board, mv);
             let s = -self.quiesce(&next, -beta, -alpha, ply + 1);
             if self.stopped {
-                return 0;
+                best = 0;
+                break;
             }
             if s > best {
                 best = s;
@@ -595,6 +612,7 @@ impl Searcher {
                 }
             }
         }
+        self.moves.truncate(first);
         best
     }
 
@@ -626,42 +644,46 @@ impl Searcher {
         }
     }
 
+    /// Scores the moves from `first` on in `self.moves`.
+    fn score_new_moves(&mut self, board: &Position, first: usize, tt_move: Option<Move>, ply: usize) {
+        let mut moves = std::mem::take(&mut self.moves);
+        self.score_moves(board, &mut moves[first..], tt_move, ply);
+        self.moves = moves;
+    }
+
     fn score_moves(
         &self,
         board: &Position,
-        moves: &[Move],
+        moves: &mut [(i32, Move)],
         tt_move: Option<Move>,
         ply: usize,
-    ) -> Vec<(i32, Move)> {
+    ) {
         let us = board.side_to_move();
         let [last, own] = self.earlier(ply);
         let after = [self.continuation[0].after(us, last), self.continuation[1].after(us, own)];
-        moves
-            .iter()
-            .map(|&mv| {
-                let score = if Some(mv) == tt_move {
-                    1_000_000
-                } else if board.is_capture(mv) || mv.promotion == Some(Piece::Queen) {
-                    let attacker = board.piece_on(mv.from).unwrap();
-                    let gain = victim_value(board, mv) * 16 - attacker as i32
-                        + mv.promotion.map_or(0, |p| PIECE_VALUE[p as usize]);
-                    if see(board, mv) >= 0 { 100_000 + gain } else { -100_000 + gain }
-                } else if self.killers[ply][0] == Some(mv) {
-                    90_000
-                } else if self.killers[ply][1] == Some(mv) {
-                    80_000
-                } else {
-                    let piece = board.piece_on(mv.from).unwrap();
-                    self.history[us as usize][mv.from.index()][mv.to.index()]
-                        + after
-                            .iter()
-                            .flatten()
-                            .map(|scores| scores[piece as usize][mv.to.index()] as i32)
-                            .sum::<i32>()
-                };
-                (score, mv)
-            })
-            .collect()
+        for (score, mv) in moves {
+            let mv = *mv;
+            *score = if Some(mv) == tt_move {
+                1_000_000
+            } else if board.is_capture(mv) || mv.promotion == Some(Piece::Queen) {
+                let attacker = board.piece_on(mv.from).unwrap();
+                let gain = victim_value(board, mv) * 16 - attacker as i32
+                    + mv.promotion.map_or(0, |p| PIECE_VALUE[p as usize]);
+                if see(board, mv) >= 0 { 100_000 + gain } else { -100_000 + gain }
+            } else if self.killers[ply][0] == Some(mv) {
+                90_000
+            } else if self.killers[ply][1] == Some(mv) {
+                80_000
+            } else {
+                let piece = board.piece_on(mv.from).unwrap();
+                self.history[us as usize][mv.from.index()][mv.to.index()]
+                    + after
+                        .iter()
+                        .flatten()
+                        .map(|scores| scores[piece as usize][mv.to.index()] as i32)
+                        .sum::<i32>()
+            };
+        }
     }
 }
 
@@ -708,19 +730,18 @@ fn pick(moves: &mut [(i32, Move)], i: usize) -> Move {
     moves[i].1
 }
 
-/// Captures and queen promotions.
-fn noisy_moves(board: &Position) -> Vec<Move> {
+/// Adds the captures and queen promotions to `moves`, with a score of zero.
+fn add_noisy_moves(board: &Position, moves: &mut Vec<(i32, Move)>) {
     let enemies = board.colors(!board.side_to_move());
     let mut pawn_targets = enemies | BitBoard::rank(0) | BitBoard::rank(7);
     if let Some(sq) = board.en_passant() {
         pawn_targets |= BitBoard::from_square(sq);
     }
-    let mut moves = Vec::with_capacity(16);
     board.generate_moves(|mut set| {
         set.to &= if set.piece == Piece::Pawn { pawn_targets } else { enemies };
-        moves.extend(set.moves().filter(|m| matches!(m.promotion, None | Some(Piece::Queen))));
+        let noisy = set.moves().filter(|m| matches!(m.promotion, None | Some(Piece::Queen)));
+        moves.extend(noisy.map(|mv| (0, mv)));
     });
-    moves
 }
 
 fn victim_value(board: &Position, mv: Move) -> i32 {
@@ -832,7 +853,12 @@ mod tests {
         let mut s = Searcher::new(1, Arc::default());
         let board = Position::default();
         let [good, bad] = ["g1f3", "a2a3"].map(|m| m.parse().unwrap());
-        let score = |s: &Searcher, mv| s.score_moves(&board, &[mv], None, 2)[0].0;
+        let score_at = |s: &Searcher, mv, ply| {
+            let mut moves = [(0, mv)];
+            s.score_moves(&board, &mut moves, None, ply);
+            moves[0].0
+        };
+        let score = |s: &Searcher, mv| score_at(s, mv, 2);
         let last = Some((Piece::Pawn, "e5".parse().unwrap()));
         let own = Some((Piece::Pawn, "e4".parse().unwrap()));
 
@@ -849,7 +875,7 @@ mod tests {
         // and only it is updated.
         s.played[..2].copy_from_slice(&[None, None]);
         assert_eq!(score(&s, good), 400);
-        assert_eq!(s.score_moves(&board, &[good], None, 0)[0].0, 400);
+        assert_eq!(score_at(&s, good, 0), 400);
         s.reward(&board, good, &[], 5, 2);
         s.killers = [[None; 2]; MAX_PLY + 1];
         let ordinary = score(&s, good);
@@ -871,7 +897,8 @@ mod tests {
             s.reward(&board, good, &[bad], 20, 2);
         }
         s.killers = [[None; 2]; MAX_PLY + 1];
-        let scores = s.score_moves(&board, &[good, bad], None, 2);
+        let mut scores = [(0, good), (0, bad)];
+        s.score_moves(&board, &mut scores, None, 2);
         assert!((40_000..=3 * HISTORY_MAX).contains(&scores[0].0), "{scores:?}");
         assert!((-3 * HISTORY_MAX..=-40_000).contains(&scores[1].0), "{scores:?}");
     }
