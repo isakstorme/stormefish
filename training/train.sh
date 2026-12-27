@@ -2,6 +2,10 @@
 # Trains a network on an NVIDIA graphics card, for example on Kaggle.
 #
 #   training/train.sh <name> <output folder> <superbatches> <games.bin>...
+#   training/train.sh <name> <output folder> <superbatches> leela
+#
+# "leela" downloads games of Leela Chess Zero (10.8 GB) instead of using our own. Their
+# licence is in training/README.md. LEELA_GB takes only the first part, for a trial.
 #
 # HIDDEN is the number of hidden values (default 128). The learning rate falls from
 # FIRST_RATE to LAST_RATE. The other settings are at the top of
@@ -12,7 +16,10 @@
 # Mixed positions and checkpoints go to $WORK (default /tmp/training), and the finished
 # network to <output folder>/<name>-<hidden>/<name>-<hidden>.bin.
 set -euo pipefail
-[[ $# -ge 4 ]] || { echo "usage: $0 <name> <output folder> <superbatches> <games.bin>..." >&2; exit 2; }
+[[ $# -ge 4 ]] || { echo "usage: $0 <name> <output folder> <superbatches> <games.bin>...|leela" >&2; exit 2; }
+# This revision, so that every training uses the same file.
+leela_url=https://huggingface.co/datasets/official-stockfish/master-binpacks/resolve/1e095a758c630bc58d0b6dac4da44fcd38ac89c2/test80-2022-08-aug-16tb7p.v6-dd.min.binpack
+leela_gb=${LEELA_GB:-11}
 name=$1 output=$(realpath -m "$2") superbatches=$3
 shift 3
 hidden=${HIDDEN:-128} first_rate=${FIRST_RATE:-0.001} last_rate=${LAST_RATE:-0.00001}
@@ -21,9 +28,12 @@ hidden=${HIDDEN:-128} first_rate=${FIRST_RATE:-0.001} last_rate=${LAST_RATE:-0.0
     || { echo "HIDDEN must be a multiple of 128, not '$hidden'" >&2; exit 2; }
 [[ $superbatches =~ ^[1-9][0-9]*$ ]] \
     || { echo "superbatches must be a number, not '$superbatches'" >&2; exit 2; }
+[[ $leela_gb =~ ^[1-9][0-9]*$ ]] || { echo "LEELA_GB must be a whole number, not '$leela_gb'" >&2; exit 2; }
 network=$name-$hidden # the trainer names its checkpoints the same way
 games=()
-for file in "$@"; do games+=("$(realpath -e "$file")"); done
+if [[ $* != leela ]]; then
+    for file in "$@"; do games+=("$(realpath -e "$file")"); done
+fi
 work=$(realpath -m "${WORK:-/tmp/training}")
 for old in "$output/$network" "$work/checkpoints/$network"-*; do
     [[ ! -e $old ]] || { echo "$old already exists: remove it or choose another name" >&2; exit 1; }
@@ -55,10 +65,17 @@ git log -1 --format='Stormefish %h'
 cargo build --release --quiet --locked --features cuda --manifest-path training/trainer/Cargo.toml
 trainer=$PWD/training/trainer/target/release/trainer
 cd "$work"
-"$trainer" prepare "$work/data" "${games[@]}"
-"$trainer" train "$work/data" "$name" "$hidden" "$superbatches" "$first_rate" "$last_rate"
+data=$work/data
+if [[ ${#games[@]} -gt 0 ]]; then
+    "$trainer" prepare "$data" "${games[@]}"
+else
+    data=$work/data-leela
+    df -h "$work"
+    curl -sSfL --range "0-$((leela_gb * 1000000000 - 1))" "$leela_url" | "$trainer" prepare-leela "$data"
+fi
+"$trainer" train "$data" "$name" "$hidden" "$superbatches" "$first_rate" "$last_rate"
 mapfile -t networks < <(ls -v checkpoints/"$network"-*/quantised.bin)
-"$trainer" evaluate "$work/data" "${networks[@]}"
+"$trainer" evaluate "$data" "${networks[@]}"
 last=checkpoints/$network-$superbatches
 "$trainer" scores "$last/quantised.bin"
 mkdir -p "$output/$network"

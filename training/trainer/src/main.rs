@@ -1,12 +1,14 @@
 //! Trains a neural network for Stormefish with bullet, on positions from
-//! examples/selfplay.rs. See training/README.md.
+//! examples/selfplay.rs or Leela Chess Zero. See training/README.md.
 //!
 //!   trainer prepare <folder> <games.bin>...     mix the positions, keep some games apart
+//!   trainer prepare-leela <folder> < <file>      the same for a binpack file of Leela's games
 //!   trainer train <folder> <name> <hidden> <superbatches> <first rate> <last rate>
 //!   trainer evaluate <folder> <quantised.bin>...  the error on both sets
 //!   trainer scores <quantised.bin>                for the test in src/network.rs
 
 mod data;
+mod leela;
 mod network;
 
 use bullet::{
@@ -35,13 +37,14 @@ const QA: i16 = 255;
 const QB: i16 = 64;
 
 const USAGE: &str = "usage: trainer prepare <folder> <games.bin>...
+       trainer prepare-leela <folder> < <file.binpack>
        trainer train <folder> <name> <hidden> <superbatches> <first rate> <last rate>
        trainer evaluate <folder> <quantised.bin>...
        trainer scores <quantised.bin>";
 
 /// Trains a network with `hidden` neurons in the hidden layer, for each side. The learning
 /// rate falls from the first to the second of `rates`. The checkpoints are in
-/// checkpoints/<name>-<hidden>-<superbatch>.
+/// checkpoints/<name>-<hidden>-<superbatch>. `prepare` or `prepare-leela` made the folder.
 fn train(folder: &str, name: &str, hidden: usize, superbatches: usize, rates: (f32, f32)) {
     let net_id = format!("{name}-{hidden}");
     println!(
@@ -67,9 +70,11 @@ fn train(folder: &str, name: &str, hidden: usize, superbatches: usize, rates: (f
             let theirs = l0.forward(their_inputs).screlu();
             l1.forward(own.concat(theirs))
         });
+    let from_leela = std::path::Path::new(&leela::train_file(folder)).exists();
     let schedule = TrainingSchedule {
         net_id,
-        eval_scale: SCALE as f32,
+        // The engine still multiplies the output by SCALE.
+        eval_scale: if from_leela { leela::LEELA_SCALE } else { SCALE } as f32,
         steps: TrainingSteps {
             batch_size: BATCH,
             batches_per_superbatch: BATCHES_PER_SUPERBATCH,
@@ -86,7 +91,11 @@ fn train(folder: &str, name: &str, hidden: usize, superbatches: usize, rates: (f
     };
     let settings =
         LocalSettings { threads: 4, test_set: None, output_directory: "checkpoints", batch_queue_size: 64 };
-    trainer.run(&schedule, &settings, &DirectSequentialDataLoader::new(&[&data::train_file(folder)]));
+    if from_leela {
+        trainer.run(&schedule, &settings, &leela::loader(folder));
+    } else {
+        trainer.run(&schedule, &settings, &DirectSequentialDataLoader::new(&[&data::train_file(folder)]));
+    }
 }
 
 fn main() -> std::io::Result<()> {
@@ -94,6 +103,7 @@ fn main() -> std::io::Result<()> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
         ["prepare", folder, files @ ..] if !files.is_empty() => data::prepare(folder, files),
+        ["prepare-leela", folder] => leela::prepare(folder, std::io::stdin().lock()),
         ["train", folder, name, hidden, superbatches, first, last] => {
             let rates = (first.parse().expect(USAGE), last.parse().expect(USAGE));
             Ok(train(folder, name, hidden.parse().expect(USAGE), superbatches.parse().expect(USAGE), rates))
