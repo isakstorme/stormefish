@@ -730,10 +730,10 @@ fn from_tt(score: i32, ply: usize) -> i32 {
 
 /// Selection sort step: swaps the best remaining move into position `i`.
 fn pick(moves: &mut [(i32, Move)], i: usize) -> (i32, Move) {
-    let mut best = i;
-    for j in i + 1..moves.len() {
-        if moves[j].0 > moves[best].0 {
-            best = j;
+    let (mut best, (mut best_score, _)) = (i, moves[i]);
+    for (j, &(score, _)) in moves.iter().enumerate().skip(i + 1) {
+        if score > best_score {
+            (best, best_score) = (j, score);
         }
     }
     moves.swap(i, best);
