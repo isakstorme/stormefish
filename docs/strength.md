@@ -1,6 +1,6 @@
 # Strength over time
 
-Results of `scripts/gauntlet.sh --record`, newest last. Ratings are on Stockfish's UCI_Elo scale and only comparable between runs with the same settings.
+Newest last. Unless a section says otherwise, results are from `scripts/gauntlet.sh --record`, and ratings are on Stockfish's UCI_Elo scale and only comparable between runs with the same settings.
 
 ## 2026-12-23, cf60abb (release-3.0.0)
 
@@ -25,3 +25,19 @@ Overall performance: 2618 (201 / 300)
 | 2800 | 32 | 18 | 50 | 41.0% | 2737 |
 
 Overall performance: 2716 (222.5 / 300)
+
+## 2026-12-27, v4, CCRL scale
+
+From `.github/workflows/rating.yml`, 200 games against each engine at 10+0.1, 1 thread.
+CCRL plays at 2 minutes + 1 second, so this is an estimate. It cannot be compared with
+the ratings above.
+
+| Opponent | CCRL blitz | Wins | Draws | Losses | Score | Rating |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| velvet-1.0.0 | 2512 | 192 | 8 | 0 | 98.0% | 3188 |
+| inanis-1.0.1 | 2685 | 172 | 25 | 3 | 92.2% | 3115 |
+| leorik-2.4 | 2829 | 158 | 35 | 7 | 87.8% | 3171 |
+| renegade-0.12.0 | 2935 | 143 | 49 | 8 | 83.8% | 3220 |
+| 4ku-4.0 | 3036 | 129 | 53 | 18 | 77.8% | 3253 |
+
+Estimated CCRL blitz rating: 3209 ± 27
