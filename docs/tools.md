@@ -56,10 +56,11 @@ played twice with colours swapped for fairness. The time is a clock with an incr
 whose clock runs out loses, and those games are counted. Games run in parallel threads. It reports the score, the Elo difference
 and a 95% confidence interval.
 
-Pondering is off, also in the scripts, except in `scripts/cloud_test.sh --ponder`. An engine with `;Ponder=true` after its path thinks in
-the opponent's time, and the result says how often it guessed the move. Then both engines can
-think at once, so **each game needs two processor cores**: play at most half as many games at
-a time as there are cores. Otherwise the engines take time from each other.
+Pondering is off, also in the scripts, except in `scripts/cloud_test.sh --ponder`. An engine
+with `;Ponder=true` after its path thinks in the opponent's time, and the result says how often
+it guessed the move. Then both engines can think at once, so **each game needs two processor
+cores**: play at most half as many games at a time as there are cores. Otherwise the engines
+take time from each other.
 
 With `--sprt <elo0> <elo1>` it runs a sequential probability ratio test (SPRT)
 of "A is elo0 Elo stronger" against "elo1 Elo stronger", at 5% risk of each
@@ -226,7 +227,7 @@ bottom of each file:
 | `src/search.rs` | Finding mates (also with four threads), positions without legal moves, exchange evaluation, repetition, no time limit while pondering and the clock from `ponderhit`, the scores of continuation history, and searching without some moves |
 | `src/network.rs` | The score equals that of a slow and simple calculation, in every puzzle position and after every legal move from it. Some scores computed by the trainer. The versions for processors with and without AVX2 agree. The weights are small enough for the short numbers used |
 | `src/eval.rs` | The hand-written evaluation: symmetry between colours, dangers to a king, passed and doubled pawns, and insufficient material |
-| `src/time.rs` | Never planning more time than is left, keeping some back for lag, counting pondering as thinking, and less time for a clear move |
+| `src/time.rs` | Never planning more time than is left, keeping some back for lag, counting pondering as thinking, a larger soft limit but the same hard limit with `Ponder`, and less time for a clear move |
 | `src/tt.rs` | Packing of table entries |
 | `src/searched_book.rs` | Reading and writing the file, position keys, refusing a damaged one, the random choice, and leaving repetitions to the search |
 | `src/pgn.rs` | Reading tags and moves, without comments and variations, also when a line is damaged |

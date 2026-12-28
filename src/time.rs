@@ -13,6 +13,9 @@ pub struct Limits {
     pub clock: Option<(Duration, Duration)>,
     pub moves_to_go: Option<u32>,
     pub overhead: Duration,
+    /// The engine also thinks in the opponent's time (the option `Ponder`), so that a part of
+    /// the thinking is free.
+    pub ponders: bool,
     /// Only when pondering: the moment the opponent played the expected move. There is no
     /// limit on the time until this is set. Each search has its own, so a late `ponderhit`
     /// can never reach the next one.
@@ -41,7 +44,10 @@ impl Limits {
         // Never plan to spend more than a quarter of the clock on one move,
         // unless the time control is about to be reached.
         let cap = if moves <= 3 { time * 3 / 4 / moves } else { time / 4 };
-        ((target * 3 / 5).min(cap).into(), (target * 3).min(cap).into())
+        // The time spent pondering counts as thinking, so aim for more thinking when a part
+        // of it is free. Half more leaves about as much on the clock as without pondering.
+        let soft = if self.ponders { target * 9 / 10 } else { target * 3 / 5 };
+        (soft.min(cap).into(), (target * 3).min(cap).into())
     }
 }
 
@@ -87,6 +93,33 @@ mod tests {
         assert_eq!(ponder_deadline(start, start + 10 * second, 3 * second), start + 10 * second);
         // Hit at once: the whole limit, but no more.
         assert_eq!(ponder_deadline(start, start, 3 * second), start + 3 * second);
+    }
+
+    #[test]
+    fn pondering_only_raises_the_soft_limit() {
+        for (ms, inc) in [(300, 0), (6_000, 0), (60_000, 0), (117_000, 1_000), (5_000, 30_000)] {
+            for moves_to_go in [None, Some(1), Some(2), Some(3), Some(20)] {
+                let mut limits = Limits {
+                    clock: Some((Duration::from_millis(ms), Duration::from_millis(inc))),
+                    moves_to_go,
+                    overhead: Duration::from_millis(10),
+                    ..Default::default()
+                };
+                let (soft, hard) = limits.budget();
+                limits.ponders = true;
+                let (longer, same) = limits.budget();
+                assert_eq!(same, hard);
+                assert!(soft <= longer && longer <= hard, "{ms}+{inc}, {moves_to_go:?}");
+                if (ms, moves_to_go) == (117_000, None) {
+                    let ratio = longer.unwrap().as_secs_f64() / soft.unwrap().as_secs_f64();
+                    assert!((ratio - 1.5).abs() < 1e-6);
+                }
+            }
+        }
+        // A fixed time for the move stays the same.
+        let second = Duration::from_secs(1);
+        let limits = Limits { movetime: Some(second), ponders: true, ..Default::default() };
+        assert_eq!(limits.budget(), (Some(second), Some(second)));
     }
 
     #[test]

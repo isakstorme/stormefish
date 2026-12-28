@@ -28,7 +28,7 @@ struct Engine {
     /// While the worker ponders: where to write when `ponderhit` came. Every search gets a
     /// new one, so it does not matter whether the search has started or finished by then.
     ponderhit: Option<Arc<OnceLock<Instant>>>,
-    /// The option `Ponder`: name the expected reply after `bestmove`.
+    /// The option `Ponder`: name the expected reply after `bestmove`, and think longer.
     ponder: bool,
     /// From the option `BookFile`, and not there by default.
     searched_book: Option<SearchedBook>,
@@ -206,6 +206,7 @@ impl Engine {
             clock: millis(time).map(|t| (t, millis(inc).unwrap_or_default())),
             moves_to_go: arg("movestogo").map(|n| n.max(1) as u32),
             overhead: self.overhead,
+            ponders: self.ponder,
             ponderhit: ponderhit.clone(),
         };
         let infinite = words.contains(&"infinite");

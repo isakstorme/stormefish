@@ -157,7 +157,8 @@ position after that reply with `go ponder`.
   the table for the next one, but not after finding a mate.
 - *The expected move* (`ponderhit`): the search goes on, and the time spent pondering counts
   as thinking. So it answers at once if it would have stopped by then, and otherwise when it
-  would have stopped without pondering. That saves time for later moves.
+  would have stopped without pondering. To use the time this saves, every move gets a larger
+  share of the clock when the option `Ponder` is on (see `src/time.rs`).
 - *Another move* (`stop`): the search ends, and the next one starts as usual. The table keeps
   what was found.
 
@@ -179,6 +180,12 @@ two signs of how clear the choice is:
   at about 65%, and 0.4 times at 95%, as when taking back a queen.
 
 The hard limit does not change, so this cannot lose a game on time.
+
+With the option `Ponder`, the soft limit is half more, for every move. The time spent
+pondering is a part of the thinking, so our own clock pays for less of it, and without this
+much of the clock was never used. A move after a long ponder is still answered at once: the
+next second is worth less there than on a move without any pondering. The hard limit stays
+the same.
 
 After pondering, `ponder_deadline` moves the hard limit. The search stops when the hard limit
 has passed since the search *started*, but not before `ponderhit`. So our own clock never
@@ -291,8 +298,8 @@ Reads the tags and moves of games from a PGN file, for `examples/build_book.rs`.
   the search has started or after it has finished, and cannot reach a later search. Every
   other command that ends a search also ends pondering, and so does the end of the input.
 - Options: `Hash` (table size in MB), `Threads`, `Ponder` (name the expected reply, as in
-  `bestmove e2e4 ponder e7e5`; off by default), `BookFile` (the path of a book of
-  searched positions) and `Move Overhead` (ms set aside for lag).
+  `bestmove e2e4 ponder e7e5`, and think longer; off by default), `BookFile` (the path of a
+  book of searched positions) and `Move Overhead` (ms set aside for lag).
 - The book is used only with a clock or a fixed time per move, not for analysis
   to a fixed depth or an infinite search. While pondering, a book move waits for the
   opponent's move, and "out of book" is only printed when the guess was right.
