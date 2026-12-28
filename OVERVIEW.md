@@ -92,6 +92,7 @@ Those that skip something can miss a good move, so a change to them has to win a
 | --- | --- | --- |
 | Check extension | One ply deeper when in check. | There are few answers to a check, and stopping there would hide what it leads to. |
 | Singular extension | One ply deeper for the table move when, from depth 8, a search of about half the depth without it finds that every other move is worse by more than 80 centipawns. | When only one move works, a mistake about it is costly. |
+| Multi-cut | Stop when that same search, without the table move, still finds a move that beats beta. Not in PV nodes, nor around mate scores. | With at least two good moves, one of them will almost surely hold in a full search. The idea is from [chessprogramming.org](https://www.chessprogramming.org/Multi-Cut). |
 | Internal iterative reduction | One ply shallower at depth 5+ when the table has no move to try first. | Without a good first move the search is slow. A shallower search finds one for the next round. |
 | Razoring | Depth 1 and 2: if the evaluation is 250 centipawns per ply or more below alpha, only search captures, and stop if they do not help. | So far behind, only winning material could help. |
 | Reverse futility pruning | Depth 6 or less: stop if the evaluation beats beta by 80 centipawns per ply, or 60 when improving. | So far ahead, the opponent would have avoided the position. |

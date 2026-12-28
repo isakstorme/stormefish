@@ -36,6 +36,15 @@ const _: () = assert!(
 const HASH_MOVE: i32 = 1_000_000;
 const CAPTURE: i32 = 100_000;
 
+/// What a search without the table move tells.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Verdict {
+    /// Search on, with the table move this many plies deeper.
+    Extend(i32),
+    /// Several moves beat beta: stop with this score.
+    Cutoff(i32),
+}
+
 /// The move played at a ply: the piece that moved and its destination.
 type Played = Option<(Piece, Square)>;
 
@@ -168,7 +177,7 @@ pub struct Searcher {
     /// Corrected static evaluation at each ply of the current line, for the side to
     /// move there. `None` where it was in check.
     evals: [Option<i32>; MAX_PLY + 1],
-    /// A move the next call of `pvs` must leave out; see `is_singular`.
+    /// A move the next call of `pvs` must leave out; see `judge_table_move`.
     left_out: Option<Move>,
     /// Depth of the current iteration.
     root_depth: i32,
@@ -427,12 +436,21 @@ impl Searcher {
             .any(|&k| k == key)
     }
 
-    /// Whether the table move is much better than every other move: a shallower
-    /// search without it stays well below its table score. The idea is described on
-    /// <https://www.chessprogramming.org/Singular_Extensions>.
+    /// Compares the table move with all the others, by a shallower search without it.
+    /// If they stay well below its table score, the move is singular and is extended:
+    /// <https://www.chessprogramming.org/Singular_Extensions>. If one of them beats beta as
+    /// well, there are at least two good moves, and one of them will almost surely hold in
+    /// a full search: <https://www.chessprogramming.org/Multi-Cut>.
     ///
     /// Must be called before the position is added to `path`.
-    fn is_singular(&mut self, board: &Position, entry: Entry, depth: i32, ply: usize) -> bool {
+    fn judge_table_move(
+        &mut self,
+        board: &Position,
+        entry: Entry,
+        depth: i32,
+        (alpha, beta): (i32, i32),
+        ply: usize,
+    ) -> Verdict {
         let score = entry.score as i32;
         if entry.mv.is_none()
             || depth < 8
@@ -440,12 +458,24 @@ impl Searcher {
             || entry.bound == Bound::Upper
             || score.abs() >= MATE_BOUND
         {
-            return false;
+            return Verdict::Extend(0);
         }
         let bound = score - SINGULAR_MARGIN;
         self.left_out = entry.mv;
         let others = self.pvs(board, (depth - 1) / 2, bound - 1, bound, ply, false);
-        !self.stopped && others < bound
+        if self.stopped {
+            return Verdict::Extend(0);
+        }
+        if others < bound {
+            return Verdict::Extend(1);
+        }
+        // Not in a PV node, which needs an exact score and a best line. Nor around mate
+        // scores, which a shallower search should not decide.
+        let pv_node = beta - alpha > 1;
+        if !pv_node && others >= beta && beta.abs() < MATE_BOUND && others < MATE_BOUND {
+            return Verdict::Cutoff(others);
+        }
+        Verdict::Extend(0)
     }
 
     fn pvs(
@@ -587,19 +617,26 @@ impl Searcher {
             }
         }
         let end = self.moves.len();
-        // Singular extension. Not in check, which is extended already: so no move
-        // gets a deeper search than its parent had. The limit on `ply` stops long
+        // Singular extension and multi-cut. Not in check, which is extended already: so no
+        // move gets a deeper search than its parent had. The limit on `ply` stops long
         // forced lines from keeping their full depth.
-        let extend = match entry {
+        let verdict = match entry {
             Some(entry) if ply > 0 && !in_check && (ply as i32) < 2 * self.root_depth => {
-                self.is_singular(board, entry, depth, ply)
+                self.judge_table_move(board, entry, depth, (alpha, beta), ply)
             }
-            _ => false,
+            _ => Verdict::Extend(0),
         };
         if self.stopped {
             self.moves.truncate(first);
             return 0;
         }
+        let extend = match verdict {
+            Verdict::Extend(plies) => plies,
+            Verdict::Cutoff(score) => {
+                self.moves.truncate(first);
+                return score;
+            }
+        };
         self.score_new_moves(board, first, tt_move, ply);
 
         let old_alpha = alpha;
@@ -641,7 +678,7 @@ impl Searcher {
             let mut s;
             if i == 0 {
                 // The table move comes first, unless it belongs to another position.
-                let extension = (extend && Some(mv) == tt_move) as i32;
+                let extension = if Some(mv) == tt_move { extend } else { 0 };
                 s = -self.pvs(&next, depth - 1 + extension, -beta, -alpha, ply + 1, true);
             } else {
                 // Late move reductions.
@@ -1151,21 +1188,79 @@ mod tests {
             depth: 8,
             bound: Bound::Lower,
         };
+        // Beta is out of reach, so only the comparison with the table move counts.
+        let judge = |s: &mut Searcher, board: &Position, entry: Entry, depth: i32| {
+            s.judge_table_move(board, entry, depth, (2999, 3000), 1)
+        };
         // Taking the queen is much better than anything else.
         let board: Position = "4k3/8/8/3q4/8/8/8/3RK3 w - - 0 1".parse().unwrap();
         let good = entry("d1d5", 400);
-        assert!(s.is_singular(&board, good, 8, 1));
+        assert_eq!(judge(&mut s, &board, good, 8), Verdict::Extend(1));
         // Too shallow, too old, only an upper bound, or a mate score.
-        assert!(!s.is_singular(&board, good, 7, 1));
-        assert!(!s.is_singular(&board, Entry { depth: 4, ..good }, 8, 1));
-        assert!(!s.is_singular(&board, Entry { bound: Bound::Upper, ..good }, 8, 1));
-        assert!(!s.is_singular(&board, entry("d1d5", (MATE - 5) as i16), 8, 1));
+        assert_eq!(judge(&mut s, &board, good, 7), Verdict::Extend(0));
+        assert_eq!(judge(&mut s, &board, Entry { depth: 4, ..good }, 8), Verdict::Extend(0));
+        assert_eq!(judge(&mut s, &board, Entry { bound: Bound::Upper, ..good }, 8), Verdict::Extend(0));
+        assert_eq!(judge(&mut s, &board, entry("d1d5", (MATE - 5) as i16), 8), Verdict::Extend(0));
         // Many moves are about as good as the table move.
-        assert!(!s.is_singular(&Position::default(), entry("e2e4", 0), 8, 1));
+        assert_eq!(judge(&mut s, &Position::default(), entry("e2e4", 0), 8), Verdict::Extend(0));
         // The only legal move is singular, and leaving it out is not stalemate.
         let board: Position = "7k/8/8/8/8/1r6/7p/K7 w - - 0 1".parse().unwrap();
         assert_eq!(board.legal_moves().len(), 1);
-        assert!(s.is_singular(&board, entry("a1a2", -900), 8, 1));
+        assert_eq!(judge(&mut s, &board, entry("a1a2", -900), 8), Verdict::Extend(1));
+    }
+
+    #[test]
+    fn several_moves_above_beta_cut_off() {
+        let mut s = at_depth(8);
+        // The rook and the bishop can both take the queen for nothing.
+        let board: Position = "4k3/8/8/3q4/8/8/6B1/3RK3 w - - 0 1".parse().unwrap();
+        let entry = |score| Entry {
+            mv: Some("d1d5".parse().unwrap()),
+            score,
+            depth: 8,
+            bound: Bound::Lower,
+        };
+        let mut judge = |score, window| s.judge_table_move(&board, entry(score), 8, window, 1);
+        // Beta is low enough for the bishop too.
+        let Verdict::Cutoff(score) = judge(200, (49, 50)) else { panic!("no cutoff") };
+        assert!((50..MATE_BOUND).contains(&score), "{score}");
+        // Not when beta is higher than what the other moves reach, in a PV node, or when
+        // beta is a mate score.
+        assert_eq!(judge(200, (4999, 5000)), Verdict::Extend(0));
+        assert_eq!(judge(200, (0, 50)), Verdict::Extend(0));
+        assert_eq!(judge(200, (-MATE + 9, -MATE + 10)), Verdict::Extend(0));
+        // A table score that says nothing is not used, whatever beta is.
+        assert_eq!(judge((MATE - 5) as i16, (49, 50)), Verdict::Extend(0));
+
+        // Only one good move: beta is beaten by the table move alone.
+        let board: Position = "4k3/8/8/3q4/8/8/8/3RK3 w - - 0 1".parse().unwrap();
+        let entry = Entry { mv: Some("d1d5".parse().unwrap()), ..entry(400) };
+        assert_eq!(s.judge_table_move(&board, entry, 8, (199, 200), 1), Verdict::Extend(1));
+    }
+
+    #[test]
+    fn multi_cut_ends_the_search_and_leaves_nothing_behind() {
+        let board: Position = "4k3/8/8/3q4/8/8/6B1/3RK3 w - - 0 1".parse().unwrap();
+        // Too shallow to be used at once, but deep enough for the comparison.
+        let entry = |score| Entry {
+            mv: Some("d1d5".parse().unwrap()),
+            score,
+            depth: 6,
+            bound: Bound::Lower,
+        };
+        let search = |ply| {
+            let mut s = at_depth(8);
+            s.tt.store(board.hash(), entry(200));
+            let score = s.pvs(&board, 8, 49, 50, ply, false);
+            assert!(score >= 50, "{score}");
+            assert!(s.moves.is_empty() && s.quiets.is_empty() && s.path.is_empty());
+            assert!(s.left_out.is_none());
+            s.tt.load(board.hash()).unwrap().depth
+        };
+        // The entry stays, since the shallower search says less than its depth would.
+        assert_eq!(search(1), 6);
+        // The root always needs a move, so it is searched in full.
+        assert_eq!(search(0), 8);
     }
 
     #[test]
