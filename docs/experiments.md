@@ -44,6 +44,7 @@ Largest possible gain first:
 | 2026-12-28 | The same with 512 hidden values (`leela-512`): lower error, but fewer positions per second; 5.59M nodes | +50 to +140 | **Quick test: +226 (+207 to +247)**, 1,008 games. **Full test: +226 (+208 to +245)**, 1,008 games, won (LLR 24.57). Against `leela-256` at 5+0.05: +35 (+22 to +48), 1,008 games, won | Merged, with the build option `own-games` for the network before |
 | 2026-12-28 | The same 512 network trained for 120 superbatches instead of 30 (`leela-long`), against the shorter one | +10 to +30 | Training | |
 | 2026-12-28 | `release-v4.2` against `v4.1` at **20+0.2**, for the release: the network trained on Leela's games, correction history and singular extensions | +180 to +270 | Running | |
+| 2026-12-28 | `own-games` networks with 128, 256 and 512 hidden values, trained on all own positions (seeds 2 to 5, about 72 million; 4 and 5 were played by v4), against the present `own-games` network | +10 to +50 for the best | Training | |
 
 ## Merged without a match
 
