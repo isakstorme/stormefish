@@ -47,7 +47,7 @@ to `LAST_RATE` (0.00001), which are set in the same way.
 
 The size becomes part of the name: the network of the second command is
 `/kaggle/working/second-256/second-256.bin`. The script stops if that folder, or a
-checkpoint with that name, already exists.
+checkpoint with that name, already exists. Every new network has [8 outputs](#the-network).
 
 ## On games of Leela Chess Zero
 
@@ -104,7 +104,8 @@ release (not legal advice):
 
 ## Put a network in the engine
 
-1. Copy the file, such as `second-256.bin`, to `src/network.bin`. One trained only on
+1. Copy the file, such as `second-256.bin`, to `src/network.bin`. The engine needs a
+   network with 8 outputs: [convert](#the-network) an older one first. One trained only on
    Stormefish's own games goes to `src/network-own-games.bin`, for the build with
    `--features own-games`.
 2. In `src/network.rs`, next to the name of the file, set `HIDDEN` to its size and `SCALE`
@@ -128,10 +129,24 @@ per second with 256, and about 20% fewer with 512.
 
 ## The network
 
-(768 -> 128)x2 -> 1 with SCReLU, or with 256 or 512 instead of 128: 768 inputs (own pieces, then the other side's; pawn
+(768 -> 128)x2 -> 8 with SCReLU, or with 256 or 512 instead of 128: 768 inputs (own pieces, then the other side's; pawn
 to king; a1 to h8), seen from both sides, with the board turned for Black. The side
 to move comes first. `trainer/src/network.rs` shows how to read `quantised.bin` and
 compute the score.
+
+Only one of the 8 outputs is used for a position, so that the network can judge openings and
+endgames differently. The number of pieces on the board, with kings and pawns, chooses it:
+2 to 5 pieces the first, 6 to 9 the second, and so on, and 30 to 32 the last. This is
+`MaterialCount<8>` of bullet, and the engine has the same rule.
+
+The networks in the log up to `second-512` have one output. `evaluate` and `scores` can still
+read them. For the engine, copy the output 8 times, which gives the same scores:
+
+```
+cargo run --release --manifest-path training/trainer/Cargo.toml -- copy-output old.bin new.bin
+```
+
+Both networks in the engine were converted in this way, until new ones are trained.
 
 One game in 100 is kept apart. `trainer evaluate` compares the error on those with
 the error on positions trained on: if the first is clearly larger, the network
