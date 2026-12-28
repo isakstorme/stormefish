@@ -153,6 +153,10 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       select positions must be public. Decide on the format and which part to use, and
       compare both networks in a match.
 
+      Fine-tuning, not tried yet: train the finished network for a few more rounds with
+      small steps, on positions from Stormefish's own games or on newer data. Do it when the
+      structure is settled. Never start the `own-games` network from Leela's.
+
       Two networks in one repository (the user's wish on 2026-12-27): the normal one is
       trained on Leela's data, for strength, and another only on Stormefish's own games.
       Everything else is shared. Choose at build time, for example with a Cargo feature
