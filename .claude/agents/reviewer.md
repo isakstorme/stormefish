@@ -46,8 +46,7 @@ invent problems to seem useful.
      `-10 0` only for a simplification or a change that must not lose);
    - the claim is no stronger than the interval allows. Elo from a test that
      stopped early tends to be too high.
-6. Check the project rules: no secrets, book weights not filtered or reweighted,
-   and licenses of new dependencies compatible with MIT.
+6. Check the project rules: no secrets, and licenses of new dependencies compatible with MIT.
 
 ## Report
 

@@ -89,30 +89,13 @@ installs into a directory without asking.
 
 Then add the installed file as a UCI engine in the chess program. Run the script
 again to update it. It builds in `target/install`, so a running Lichess bot keeps
-its engine. Infinite analysis works; the opening book is only used in timed
-games.
+its engine. Infinite analysis works.
 
 ## Opening book
 
-Stormefish plays the openings of the Lichess player
-[Stormeman100100](https://lichess.org/@/Stormeman100100). The book is compiled
-into the engine from `book/stormeman.book`, a text file with one position per
-line. Moves are picked at random in proportion to how many games they were played
-in. Moves played fewer than three times are left out.
-
-Exporting games requires a Lichess login. Either:
-
-- log in, open <https://lichess.org/@/Stormeman100100/download>, save the PGN and
-  run `scripts/update_book.sh path/to/games.pgn`, or
-- set `LICHESS_BOT_TOKEN` and run `scripts/update_book.sh`.
-
-Set the UCI option `OwnBook` to `false` to play without the book. The Lichess bot does
-so, in `lichess/config.yml`.
-
-### A book of its own
-
-Stormefish can also search positions in advance and save the results, so that it plays its
-own openings without using its clock. First count which moves people play. The
+Stormefish has no opening book yet, and thinks about every move. It can search positions in
+advance and save the results, so that it plays its own openings without using its clock.
+First count which moves people play. The
 [Lichess database](https://database.lichess.org) (CC0) is a good source, and the first
 400 MB of a month (30 GB) should be enough:
 
@@ -131,8 +114,8 @@ cargo run --release --example build_book -- search data/moves.txt data/own.book 
 ```
 
 Set the UCI option `BookFile` to the full path of the book to play from it. It is off by
-default and separate from `OwnBook`: with both on, `BookFile` goes first. Make a new book when
-the network changes. The top of `examples/build_book.rs` explains all settings.
+default, and only used with a clock or a fixed time per move. Make a new book when the
+network changes. The top of `examples/build_book.rs` explains all settings.
 
 ## Playing on Lichess
 
@@ -242,9 +225,12 @@ hurts most in short games, so test it at 20+0.2 also when the full test is uncle
 
 ```sh
 cargo run --release --example match -- \
-  "target/release/stormefish;OwnBook=false" \
+  "target/release/stormefish" \
   "stockfish;UCI_LimitStrength=true;UCI_Elo=2200" 100 5+0.05 6
 ```
+
+To play against version 4.2 or older, add `;OwnBook=false` after its path, because it has
+a book of its own.
 
 The numbers are games, time and parallel games. `5+0.05` is a clock: 5 seconds each,
 plus 0.05 seconds per move. An engine that runs out of time loses, and the result
@@ -405,7 +391,6 @@ This uses every thread and makes about 3 million positions an hour on a laptop w
 | `src/network.bin` | The network's weights |
 | `src/network-own-games.bin` | The same for the build with `--features own-games` |
 | `src/eval.rs` | The hand-written evaluation used before, and piece values |
-| `src/book.rs` | Opening book lookup |
 | `src/searched_book.rs` | Lookup in a book of positions searched in advance |
 | `src/uci.rs` | UCI interface |
 | `src/types.rs` | Colours, pieces, squares and moves |
@@ -419,7 +404,6 @@ This uses every thread and makes about 3 million positions an hour on a laptop w
 | `src/bench.rs` | Benchmark: nodes and speed on fixed positions |
 | `src/main.rs` | Starts the engine, the bench or perft |
 | `openings/lichess.txt` | Starting positions for test matches |
-| `src/bin/bookgen.rs` | Builds the book from a PGN |
 | `examples/build_book.rs` | Builds a book of searched positions |
 
 ## Credits

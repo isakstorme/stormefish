@@ -25,18 +25,10 @@ counted without being played.
 Runs the same perft with both generators in turns and prints their speeds, with
 the last move only counted and with it played too.
 
-### `src/bin/bookgen.rs`: book builder
-
-Reads a PGN file and counts how often the chosen player played each move in each
-position. Only the player's own moves count. By default it covers the first 24
-plies (12 moves per side) and leaves out moves played fewer than 3 times. Games
-from other variants, custom starting positions and ultrabullet are skipped.
-Results and engine evaluations are not considered.
-
 ### `examples/build_book.rs`: book of searched positions
 
 Searches positions from the opening in advance, so that Stormefish can play its own moves
-there without using its clock. This is another book than `book/stormeman.book`.
+there without using its clock.
 
 `count` first reads a PGN file and saves how often each move was played in each position.
 `search` then starts from the first position, for both colours. On Stormefish's turn it
@@ -124,7 +116,7 @@ time. Ratings are only comparable between runs with the same settings.
 Builds the working tree and the engine on `--base` (default `main`), and plays
 them against each other from `openings/lichess.txt` with `match.rs` and SPRT, by default `0 10` with a
 `5+0.05` clock. `--quick` asks for 30 Elo at 50 ms per move, to find big gains fast. It stops when the result is clear and prints a summary for the commit
-message. It refuses to run when `src/`, the book and the Cargo files are unchanged
+message. It refuses to run when `src/` and the Cargo files are unchanged
 from the base. Builds and logs go in `target/test-change/`, so the
 `target/release` engine that a running bot uses is left alone.
 
@@ -155,11 +147,6 @@ wrong. `scripts/rating.py` finds the rating at which the expected score against 
 opponents equals the real one, with a 95% interval for the luck in the games. A pull
 request that changes these files plays 10 fast games against each engine.
 
-### `scripts/update_book.sh`
-
-Rebuilds the book from a PGN file, or downloads the games from Lichess first. It
-writes to a temporary file, so a failed run does not damage the existing book.
-
 ### `scripts/setup.sh`
 
 Prepares a fresh clone for Lichess: checks the required tools, builds the engine
@@ -186,7 +173,6 @@ then waits for the current game.
 
 | File | Contents |
 | --- | --- |
-| `book/stormeman.book` | The generated opening book, one position per line with moves and game counts. Do not edit it by hand. |
 | `openings/lichess.txt` | 4,000 realistic openings for test matches, as UCI moves. Made by `examples/openings.rs`. |
 | `lichess/config.yml` | Bot settings: engine options, accepted challenges, time controls and greetings. |
 | `Cargo.toml` | Package details, the single dependency (cozy-chess, only for tests) and release optimisations (link-time optimisation, one codegen unit). |
@@ -228,8 +214,7 @@ bottom of each file:
 | `src/eval.rs` | The hand-written evaluation: symmetry between colours, dangers to a king, passed and doubled pawns, and insufficient material |
 | `src/time.rs` | Never planning more time than is left, keeping some back for lag, and less time for a clear move |
 | `src/tt.rs` | Packing of table entries |
-| `src/book.rs` | Move picking, position keys, and that every move in the book is legal |
-| `src/searched_book.rs` | Reading and writing the file, refusing a damaged one, the random choice, and leaving repetitions to the search |
+| `src/searched_book.rs` | Reading and writing the file, position keys, refusing a damaged one, the random choice, and leaving repetitions to the search |
 | `src/pgn.rs` | Reading tags and moves, without comments and variations, also when a line is damaged |
 | `src/bench.rs` | The node count is the same twice in a row |
 | `examples/build_book.rs` | The most likely positions come first and are searched once, continuing after a stop, one builder for each file, and which moves are saved with which scores |
@@ -240,8 +225,8 @@ bottom of each file:
 The `tests/` folder holds tests that use the whole program:
 
 - `uci.rs` starts the engine binary and talks UCI to it like lichess-bot does: the
-  handshake and options, legal moves through a game, the book being used only
-  when playing, a book file being used only when asked for and not when damaged, mate in one, `stop` after `go infinite`, `bench`, and the null move
+  handshake and options, legal moves through a game, a book file
+  being used only when asked for, only when playing and not when damaged, mate in one, `stop` after `go infinite`, `bench`, and the null move
   `0000` when there is no legal move
 - `movegen.rs` checks our own move generator: the known perft counts of six
   positions, and over 100,000 positions from random games against cozy-chess,

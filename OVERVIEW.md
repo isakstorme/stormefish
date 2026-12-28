@@ -8,9 +8,9 @@ described in [docs/tools.md](docs/tools.md).
 
 1. `src/uci.rs` reads UCI commands and keeps track of the position and the
    earlier positions of the game. `src/main.rs` only starts it.
-2. On `go`, it looks the position up in the opening book (`src/book.rs`), and before
-   that in the book of searched positions, if there is one. If the position is there, a
-   book move is played at once.
+2. On `go`, it looks the position up in a book of positions searched in advance
+   (`src/searched_book.rs`), if it was given one. If the position is there, a book move is
+   played at once.
 3. Otherwise it starts a search (`src/search.rs`) on a separate thread, with a
    time budget from `src/time.rs`.
 4. The search looks ahead through possible moves and scores the resulting
@@ -19,7 +19,7 @@ described in [docs/tools.md](docs/tools.md).
 
 ```mermaid
 flowchart TD
-    go["go: a position and a clock"] --> book{"In the opening book?"}
+    go["go: a position and a clock"] --> book{"In the book, if there is one?"}
     book -- yes --> play["bestmove"]
     book -- no --> deepen["Search one move deeper than before"]
     deepen --> order["Order the moves, best guess first"]
@@ -40,7 +40,7 @@ them.
 ## One position, step by step
 
 After 1.e4 e5 2.Bc4 Nc6 3.Qf3, White threatens mate with Qxf7. This is what Stormefish
-prints for Black, without the opening book (some depths left out):
+prints for Black (some depths left out):
 
 | Depth | Score | Positions | Time | Expected line |
 | ---: | ---: | ---: | ---: | --- |
@@ -215,20 +215,12 @@ weights were fitted to Stockfish's evaluations of 223,000 positions from Lichess
 [The overview of version 4](https://github.com/isakstorme/stormefish/blob/v4/OVERVIEW.md)
 describes every term, and how the weights were found.
 
-### `src/book.rs`: opening book
-
-- Parses the book, which is compiled into the program with `include_str!`, into a
-  hash map from position to moves.
-- The key is the first four FEN fields. The en passant square is included only if
-  the capture is legal, so the same position reached by different move orders
-  matches.
-- Picks by **weighted random choice**: a move played twice as often is picked
-  twice as often.
-
 ### `src/searched_book.rs`: positions searched in advance
 
-- An optional second book, off by default: the option `BookFile` names its file.
+- An optional opening book, off by default: the option `BookFile` names its file.
   `examples/build_book.rs` makes it from Stormefish's own searches.
+- The key is the first four FEN fields. The en passant square is included only if the
+  capture is legal, so the same position reached by different move orders matches.
 - Every line is checked when the file is loaded: the position, whether the moves are legal,
   and the scores. If anything is wrong, the engine says so and plays without the book.
 - All moves in the file are almost as good as the best one, so it picks one **at random**.
@@ -260,7 +252,7 @@ Reads and writes moves like Nf3, for PGN files and the browser board.
 
 ### `src/pgn.rs`: games
 
-Reads the tags and moves of games from a PGN file, for the programs that make books.
+Reads the tags and moves of games from a PGN file, for `examples/build_book.rs`.
 
 ### `src/uci.rs`: UCI interface
 
@@ -268,9 +260,9 @@ Reads the tags and moves of games from a PGN file, for the programs that make bo
   `setoption`, `position`, `go`, `stop` and `quit`.
 - The search runs on a **worker thread** and is interrupted through a shared
   atomic flag, so `stop` works while the engine is thinking.
-- Options: `Hash` (table size in MB), `Threads`, `OwnBook`, `BookFile` (the path of a book of
-  searched positions, tried before `OwnBook`) and `Move Overhead` (ms set aside for lag).
-- The books are used only with a clock or a fixed time per move, not for analysis
+- Options: `Hash` (table size in MB), `Threads`, `BookFile` (the path of a book of
+  searched positions) and `Move Overhead` (ms set aside for lag).
+- The book is used only with a clock or a fixed time per move, not for analysis
   to a fixed depth or an infinite search.
 
 ### `src/lib.rs`

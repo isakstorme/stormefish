@@ -45,7 +45,7 @@ for level in $levels; do
 done
 
 cargo build --release --quiet --bin stormefish --example match
-engine="target/release/stormefish;OwnBook=false"
+engine="target/release/stormefish"
 
 echo "Gauntlet: $games games per level at $ms ms per move, $threads at a time"
 results=()
@@ -96,7 +96,7 @@ if $record; then
             "Results of \`scripts/gauntlet.sh --record\`, newest last. Ratings are on Stockfish's UCI_Elo scale and only comparable between runs with the same settings." >"$file"
     fi
     commit=$(git rev-parse --short HEAD)
-    git diff --quiet HEAD -- src Cargo.toml Cargo.lock book || commit="$commit + uncommitted changes"
+    git diff --quiet HEAD -- src Cargo.toml Cargo.lock || commit="$commit + uncommitted changes"
     {
         printf '\n## %s, %s (%s)\n\n' "$(date +%F)" "$commit" "$(git rev-parse --abbrev-ref HEAD)"
         printf '%s games per level, %s ms per move.\n\n' "$games" "$ms"

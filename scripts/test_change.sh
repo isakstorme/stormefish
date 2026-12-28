@@ -52,7 +52,7 @@ if ! base_commit=$(git rev-parse --verify --quiet "$base^{commit}"); then
     echo "no such git ref: $base" >&2
     exit 2
 fi
-engine_files=(src Cargo.toml Cargo.lock book)
+engine_files=(src Cargo.toml Cargo.lock)
 if git diff --quiet "$base_commit" -- "${engine_files[@]}"; then
     echo "Nothing to test: the engine is the same as on $base." >&2
     exit 2
@@ -81,6 +81,7 @@ run() {
     CARGO_TARGET_DIR=$dir/new cargo build --release --quiet --bin stormefish --example match
 
     local out
+    # Versions up to 4.2 have a book of their own; later ones ignore OwnBook.
     out=$("$dir/new/release/examples/match" "$dir/new/release/stormefish;OwnBook=false" \
         "$dir/base/release/stormefish;OwnBook=false" "$games" "$time" "$threads" \
         --openings openings/lichess.txt --sprt "${sprt[@]}")

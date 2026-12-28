@@ -125,7 +125,7 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
          of the numbers at a time: check for it when the engine starts, and keep the
          plain version for other processors. Tests must show that both give the same
          score, and that updating gives the same as computing from scratch. The weights, a
-         few hundred kilobytes, are compiled in like the book.
+         few hundred kilobytes, are compiled into the program.
       4. *Test:* the quick test, then the slow test. Watch the speed: a network that
          judges better can still lose if it halves the nodes per second.
       5. *Repeat:* let the stronger engine make new data, train again, and try larger
@@ -254,8 +254,6 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
         doubles that, so 5,000 positions take about 20 hours with 4 searches at a time.
       - *Choice:* save the scores, and pick at random among moves that are almost as
         good as the best, so that opponents cannot repeat a won game.
-      - *File:* separate from `book/stormeman.book`, whose weights are game counts,
-        and with its own option.
       - *Test:* with a clock, with against without this book, from the first position.
         The usual matches start after the opening, so they cannot show it. Expect a
         small gain.

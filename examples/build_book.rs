@@ -31,12 +31,11 @@ use std::io::{self, BufWriter, Read, Write};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use stormefish::book::{Book, key};
 use stormefish::pgn::{Game, read_games};
 use stormefish::position::Position;
 use stormefish::san::parse_san;
 use stormefish::search::Searcher;
-use stormefish::searched_book::{FORMAT, SearchedBook};
+use stormefish::searched_book::{FORMAT, SearchedBook, key};
 use stormefish::time::Limits;
 use stormefish::types::{Color, Move};
 
@@ -48,6 +47,30 @@ const MAX_PLIES: usize = 60;
 
 type Error = Box<dyn std::error::Error>;
 type Scored = Vec<(Move, i32)>;
+
+/// The file that `Counts` writes.
+struct Games(HashMap<String, Vec<(String, u64)>>);
+
+impl Games {
+    fn parse(text: &str) -> Self {
+        let line = |line: &str| {
+            let (key, moves) = line.split_once('\t')?;
+            let moves = moves
+                .split_whitespace()
+                .filter_map(|m| m.split_once(':'))
+                .filter_map(|(mv, n)| Some((mv.to_owned(), n.parse().ok()?)))
+                .collect();
+            Some((key.to_owned(), moves))
+        };
+        Self(text.lines().filter_map(line).collect())
+    }
+
+    /// The legal moves in a position, with the number of games.
+    fn moves(&self, board: &Position) -> Vec<(Move, u64)> {
+        let Some(moves) = self.0.get(&key(board)) else { return Vec::new() };
+        moves.iter().filter_map(|(mv, n)| Some((board.parse_move(mv)?, *n))).collect()
+    }
+}
 
 /// How often each move was played in each position.
 #[derive(Default)]
@@ -71,7 +94,8 @@ impl Counts {
         true
     }
 
-    /// Writes the format of `book/stormeman.book`: the weights are numbers of games.
+    /// One position per line, `<position><TAB><uci move>:<games> <uci move>:<games> ...`,
+    /// where the position is the first four FEN fields. `Games` reads it.
     fn write(&self, mut out: impl Write, min_games: u64) -> io::Result<usize> {
         let mut positions: Vec<_> =
             self.0.iter().filter(|(_, moves)| moves.values().sum::<u64>() >= min_games).collect();
@@ -88,7 +112,7 @@ impl Counts {
 
 /// Which of the opponent's moves to follow.
 struct Opponent {
-    games: Book,
+    games: Games,
     min_share: f64,
     min_games: u64,
 }
@@ -316,7 +340,7 @@ fn search(args: &[String]) -> Result<(), Error> {
     if ms == 0 || searches == 0 || hash == 0 || moves == 0 || margin < 0 {
         return Err("ms, searches, hash and moves must be at least 1, and margin at least 0".into());
     }
-    let games = Book::parse(&std::fs::read_to_string(games).map_err(|e| format!("{games}: {e}"))?);
+    let games = Games::parse(&std::fs::read_to_string(games).map_err(|e| format!("{games}: {e}"))?);
     let opponent = Opponent { games, min_share, min_games };
     if opponent.moves(&Position::default()).is_empty() {
         return Err("the first file has no moves for the first position; make it with count".into());
@@ -381,6 +405,13 @@ mod tests {
                        [WhiteElo \"2100\"]\n[BlackElo \"2000\"]\n\n1. e4 c5 2. Nf3 d6 3. d4 *\n\n\
                        [WhiteElo \"2100\"]\n[BlackElo \"1999\"]\n\n1. a4 *\n";
 
+    #[test]
+    fn illegal_moves_and_comments_are_skipped() {
+        let start = Position::default();
+        let games = Games::parse(&format!("# note\n{}\te2e4:3 e2e5:9 d2d4:x\n", key(&start)));
+        assert_eq!(games.moves(&start), [("e2e4".parse().unwrap(), 3)]);
+    }
+
     fn opponent() -> Opponent {
         let mut counts = Counts::default();
         let mut used = 0;
@@ -388,7 +419,7 @@ mod tests {
         assert_eq!(used, 3);
         let mut text = Vec::new();
         counts.write(&mut text, 1).unwrap();
-        let games = Book::parse(std::str::from_utf8(&text).unwrap());
+        let games = Games::parse(std::str::from_utf8(&text).unwrap());
         Opponent { games, min_share: 0.0, min_games: 1 }
     }
 

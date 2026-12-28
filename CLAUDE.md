@@ -13,7 +13,6 @@ README.md for the layout, setup and everyday commands.
 - Test an engine change against `main` with SPRT: `scripts/test_change.sh` (`--quick` first, to look for a big gain)
 - The same on GitHub's computers, for a pushed branch: `scripts/cloud_test.sh` (`--quick` first); only to test Stormefish, see the README
 - Rating against Stockfish, before a release: `scripts/gauntlet.sh --record`
-- Rebuild the opening book: `scripts/update_book.sh <games.pgn>`
 
 ## Git
 
@@ -57,8 +56,6 @@ these replace "Commit and push only when asked":
 ## Rules
 
 - Never commit or print the Lichess token (`lichess.token`).
-- Opening book weights are the number of games in which Stormeman100100 played
-  the move. Do not filter or reweight moves by result or engine evaluation.
 - Never read the source code of other chess engines or move generators, online or on
   disk, and tell subagents the same. Their documentation, release notes and test
   results are fine, and so are articles and papers, including short code examples

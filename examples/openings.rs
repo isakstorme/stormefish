@@ -16,7 +16,7 @@ use std::collections::HashSet;
 use std::io::{self, BufRead, BufReader, Write};
 use std::process::{ChildStdin, ChildStdout, Command, Stdio};
 
-use stormefish::book::key;
+use stormefish::searched_book::key;
 use stormefish::position::Position;
 use stormefish::san::parse_san;
 

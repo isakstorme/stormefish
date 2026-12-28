@@ -10,7 +10,7 @@ engine:
   protocol: "uci"
   ponder: false             # not supported by the engine yet
   polyglot:
-    enabled: false          # the opening book is built into the engine
+    enabled: false          # the engine can read a book of its own: the option BookFile
   online_moves:
     online_egtb:            # Lichess's tablebase plays perfectly with 7 or fewer pieces
       enabled: true
@@ -23,7 +23,6 @@ engine:
     offer_draw_enabled: false # never offers or accepts a draw
   uci_options:
     Hash: 256
-    OwnBook: false          # no opening book: it chooses its own openings
     Threads: 2              # leaves most of this laptop free, and keeps it cooler
     Move Overhead: 200      # ms lost to lag on every move
 

@@ -73,7 +73,7 @@ if [[ -z $(git branch --remotes --contains "$new_commit") ]]; then
     echo "$new is not on GitHub: push it first" >&2
     exit 2
 fi
-if git diff --quiet "$base_commit" "$new_commit" -- src Cargo.toml Cargo.lock book; then
+if git diff --quiet "$base_commit" "$new_commit" -- src Cargo.toml Cargo.lock; then
     echo "Nothing to test: the engine is the same as on $base." >&2
     exit 2
 fi
@@ -81,7 +81,7 @@ if ! git merge-base --is-ancestor "$base_commit" "$new_commit"; then
     echo "Warning: $new lacks commits from $base, so the match also measures those." >&2
 fi
 if [[ $new == "$(git rev-parse --abbrev-ref HEAD)" ]] &&
-    ! git diff --quiet "$new_commit" -- src Cargo.toml Cargo.lock book; then
+    ! git diff --quiet "$new_commit" -- src Cargo.toml Cargo.lock; then
     echo "Warning: the files here differ from $new on GitHub, which is what is tested." >&2
 fi
 
