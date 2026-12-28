@@ -319,6 +319,8 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
         random, play a few games, move towards the side that wins, and repeat. It
         takes tens of thousands of fast games, so run it in the cloud. Confirm the
         result with a match.
+      - Tuned numbers fit the network they were tuned with, so this is where the normal
+        and the `own-games` version should go separate ways: each with numbers of its own.
       - After that, play the ideas again that lost or gained nothing with an earlier
         network: multi-cut, extending by two plies, and capture history. The search and
         the evaluation depend on each other, so improve them in turns.
