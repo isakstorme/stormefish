@@ -14,6 +14,10 @@
 //! `Move Overhead` (time kept back for lag) is set to 10 ms with a clock, and to 0
 //! with a fixed time, so each engine really gets that time.
 //!
+//! An engine with the option `;Ponder=true` thinks in the opponent's time too, and the
+//! result says how often it guessed the opponent's move. Both engines can then think at
+//! once, so each game needs two processor cores.
+//!
 //! With `--sprt <elo0> <elo1>`, the match is a sequential probability ratio
 //! test of "A is elo0 stronger than B" against "A is elo1 stronger", with 5%
 //! risk of either error. It stops as soon as one is accepted, or after <games>
@@ -61,6 +65,13 @@ struct Uci {
     child: Child,
     input: ChildStdin,
     output: BufReader<ChildStdout>,
+    /// From the option `Ponder=true`.
+    ponders: bool,
+    /// While it ponders: the moves of the game, ending with the reply it expects.
+    pondering: Option<Vec<String>>,
+    /// How many times it pondered and the opponent then moved, and how many of these
+    /// guesses were right.
+    guesses: [u32; 2],
 }
 
 impl Uci {
@@ -73,7 +84,7 @@ impl Uci {
             .unwrap_or_else(|e| panic!("cannot start {spec}: {e}"));
         let input = child.stdin.take().unwrap();
         let output = BufReader::new(child.stdout.take().unwrap());
-        let mut uci = Self { child, input, output };
+        let mut uci = Self { child, input, output, ponders: false, pondering: None, guesses: [0; 2] };
         uci.send("uci");
         let mut has_overhead = false;
         loop {
@@ -91,6 +102,7 @@ impl Uci {
             uci.send(&format!("setoption name Move Overhead value {overhead}"));
         }
         for (name, value) in options {
+            uci.ponders |= name.eq_ignore_ascii_case("Ponder") && value.eq_ignore_ascii_case("true");
             uci.send(&format!("setoption name {name} value {value}"));
         }
         uci
@@ -110,6 +122,53 @@ impl Uci {
             }
         }
     }
+
+    /// Ends pondering when the guess was wrong or the game is over.
+    fn stop_pondering(&mut self) {
+        if self.pondering.take().is_some() {
+            self.send("stop");
+            self.wait_for("bestmove");
+        }
+    }
+
+    /// The answer to `go` after these moves. If it pondered on them, it only has to finish.
+    fn answer(&mut self, moves: &[String], go: &str) -> String {
+        if let Some(expected) = &self.pondering {
+            let right = expected == moves;
+            self.guesses[0] += 1;
+            self.guesses[1] += right as u32;
+            if right {
+                self.pondering = None;
+                self.send("ponderhit");
+                return self.wait_for("bestmove");
+            }
+            self.stop_pondering();
+        }
+        self.send(&format!("position startpos moves {}", moves.join(" ")));
+        self.send(&format!("go {go}"));
+        self.wait_for("bestmove")
+    }
+
+    /// Starts pondering on the reply in a `bestmove` line, if it names one. `moves` ends with
+    /// the move in that line, which led to `board`.
+    fn ponder(&mut self, board: &Position, moves: &[String], line: &str, go: &str) {
+        let Some(reply) = expected_reply(line) else { return };
+        if board.parse_move(reply).is_none() {
+            eprintln!("ILLEGAL PONDER MOVE {reply:?} in {board}");
+            return;
+        }
+        let mut moves = moves.to_vec();
+        moves.push(reply.to_owned());
+        self.send(&format!("position startpos moves {}", moves.join(" ")));
+        self.send(&format!("go ponder {go}"));
+        self.pondering = Some(moves);
+    }
+}
+
+/// The reply in `bestmove <move> ponder <reply>`.
+fn expected_reply(line: &str) -> Option<&str> {
+    let mut words = line.split_whitespace().skip(2);
+    (words.next() == Some("ponder")).then(|| words.next())?
 }
 
 impl Drop for Uci {
@@ -192,6 +251,8 @@ fn play(white: &mut Uci, black: &mut Uci, opening: &[String], pace: Pace) -> Out
         board.play(board.parse_move(mv).unwrap());
     }
     for engine in [&mut *white, &mut *black] {
+        // It may still ponder on the last game.
+        engine.stop_pondering();
         engine.send("ucinewgame");
         engine.send("isready");
         engine.wait_for("readyok");
@@ -209,18 +270,17 @@ fn play(white: &mut Uci, black: &mut Uci, opening: &[String], pace: Pace) -> Out
         }
         let side = board.side_to_move();
         let engine = if side == Color::White { &mut *white } else { &mut *black };
-        engine.send(&format!("position startpos moves {}", moves.join(" ")));
-        let go = match pace {
-            Pace::Fixed(time) => format!("go movetime {}", time.as_millis()),
+        let limits = |clocks: [Duration; 2]| match pace {
+            Pace::Fixed(time) => format!("movetime {}", time.as_millis()),
             Pace::Clock(_, increment) => {
                 let [white, black] = clocks.map(|time| time.as_millis());
                 let increment = increment.as_millis();
-                format!("go wtime {white} btime {black} winc {increment} binc {increment}")
+                format!("wtime {white} btime {black} winc {increment} binc {increment}")
             }
         };
+        let go = limits(clocks);
         let start = Instant::now();
-        engine.send(&go);
-        let reply = engine.wait_for("bestmove");
+        let reply = engine.answer(&moves, &go);
         if let Pace::Clock(_, increment) = pace {
             let clock = &mut clocks[side as usize];
             let Some(left) = clock.checked_sub(start.elapsed()) else {
@@ -237,6 +297,9 @@ fn play(white: &mut Uci, black: &mut Uci, opening: &[String], pace: Pace) -> Out
             }
         }
         moves.push(text.to_owned());
+        if engine.ponders && board.status() == Status::Ongoing {
+            engine.ponder(&board, &moves, &reply, &limits(clocks));
+        }
     }
 }
 
@@ -409,6 +472,7 @@ fn main() {
     // played still finish and count in the score, but not in the decision.
     let decision: Mutex<Option<(f64, u32)>> = Mutex::new(None);
     let tally = Mutex::new(Tally::default());
+    let guesses = Mutex::new([[0; 2]; 2]);
     std::thread::scope(|scope| {
         for _ in 0..threads {
             scope.spawn(|| {
@@ -437,6 +501,10 @@ fn main() {
                         }
                     }
                 }
+                let mut guesses = guesses.lock().unwrap();
+                for (sum, engine) in guesses.iter_mut().zip([&a, &b]) {
+                    sum.iter_mut().zip(engine.guesses).for_each(|(sum, n)| *sum += n);
+                }
             });
         }
     });
@@ -445,6 +513,12 @@ fn main() {
         std::fs::write(&file, tally.to_line() + "\n").unwrap_or_else(|e| panic!("cannot write {file}: {e}"));
     }
     report(&tally, matches!(pace, Pace::Clock(..)), sprt, decision.into_inner().unwrap());
+    for (name, [all, right]) in ["A", "B"].iter().zip(guesses.into_inner().unwrap()) {
+        if all > 0 {
+            let percent = 100.0 * right as f64 / all as f64;
+            println!("{name} pondered on the right move {right} of {all} times ({percent:.0}%)");
+        }
+    }
 }
 
 #[cfg(test)]
@@ -474,6 +548,14 @@ mod tests {
         assert_eq!(sum, Tally { games: [2, 2, 4], pairs: [2, 0, 0, 2, 0], time_losses: [2, 2] });
         for line in ["", "1 1 2 1 0 0 1 0 1", "1 1 3 1 0 0 1 0 1 1", "1 1 2 1 0 0 1 0 1 x"] {
             assert_eq!(Tally::from_line(line), None, "{line}");
+        }
+    }
+
+    #[test]
+    fn reads_the_expected_reply() {
+        assert_eq!(expected_reply("bestmove e2e4 ponder e7e5\n"), Some("e7e5"));
+        for line in ["bestmove e2e4\n", "bestmove e2e4 ponder\n", "bestmove 0000", ""] {
+            assert_eq!(expected_reply(line), None, "{line:?}");
         }
     }
 
