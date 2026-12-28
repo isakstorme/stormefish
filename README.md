@@ -181,20 +181,23 @@ not answer, the engine moves. This is set under `online_moves:` in `lichess/conf
 
 ### On a server
 
-A server keeps the bot online day and night. `scripts/setup_server.sh` prepares one with
-Ubuntu 24.04, on Intel, AMD or ARM processors; its first lines tell how to use it. The bot
-then runs as the service `stormefish`, which also starts it after a restart of the server.
-To update it:
+A server keeps the bot online day and night. You need one with Ubuntu 24.04, on Intel, AMD or
+ARM processors, and an SSH key to log in with. Then run this on your own computer:
 
 ```sh
-systemctl --user stop stormefish    # waits until the current game is over
-git -C ~/stormefish pull --ff-only
-systemctl --user start stormefish
+scripts/run_server.sh               # only accepts challenges
+scripts/run_server_matchmaking.sh   # also challenges other bots
+scripts/run_server.sh --log         # shows its output
+scripts/run_server.sh --stop        # stops it
 ```
 
-Also stop the service before you restart the server, since Ubuntu otherwise gives the bot
-only 2 minutes to finish its game, and before you start the bot by hand. If you changed
-`lichess/config.yml` on the server, an update that changes it too stops with an error.
+The first run asks for the server's address and prepares it, and then asks for the Lichess
+token. Later runs update the bot from `main-candidate` on GitHub, so changes must be pushed
+first. It also starts by itself after a restart of the server.
+
+The scripts stop the bot on both computers after its current game before they start it on the
+server. To play from your own computer again, first stop it on the server. Also do that before
+you restart the server, which otherwise gives the bot only 2 minutes to finish its game.
 
 ### Challenging other bots
 

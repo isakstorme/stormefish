@@ -1,11 +1,12 @@
 # Runs the bot on a server with systemd, also after a restart of the server.
-# scripts/setup_server.sh installs it.
+# scripts/run_server.sh installs it, and writes stormefish.env, which turns matchmaking on.
 [Unit]
 Description=Stormefish on Lichess
 
 [Service]
 Environment=PATH=%h/.cargo/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=%h/stormefish/scripts/run_bot_matchmaking.sh
+EnvironmentFile=-%h/.config/stormefish.env
+ExecStart=%h/stormefish/scripts/run_bot.sh
 # The bot finishes its game after SIGINT, which can take a long time.
 KillSignal=SIGINT
 KillMode=mixed

@@ -39,6 +39,9 @@ while [[ ! -s $token_file ]]; do
     (umask 077 && printf '%s\n' "$token" >"$token_file")
 done
 
+# scripts/run_server.sh first only saves the token.
+[[ ${STORMEFISH_ONLY_TOKEN:-0} == 0 ]] || exit 0
+
 cargo build --release --quiet
 # Stormefish's additions to lichess-bot; applied once, kept across restarts.
 patch=lichess/lichess-bot.patch
@@ -46,28 +49,11 @@ if ! git -C lichess-bot apply --reverse --check "../$patch" 2>/dev/null; then
     git -C lichess-bot apply "../$patch" ||
         echo "Warning: $patch does not apply to this lichess-bot; running without it." >&2
 fi
-# Lichess lets an account have one event stream at a time, so two copies of the
-# bot keep disconnecting each other. Stop a copy already running from this
-# checkout first; it finishes its current game before it quits.
-bot_dir=$(cd lichess-bot && pwd -P)
-running_bots() {
-    local pid
-    for pid in $(pgrep -u "$(id -u)" -f 'lichess-bot\.py' || true); do
-        # Without /proc (macOS) every lichess-bot of this user counts.
-        if [[ ! -d /proc || $(readlink "/proc/$pid/cwd" 2>/dev/null) == "$bot_dir" ]]; then
-            echo "$pid"
-        fi
-    done
-}
-old_bots=$(running_bots)
-if [[ -n $old_bots ]]; then
-    echo "Stopping the bot that is already running (pid $(echo $old_bots))."
-    echo "It finishes its current game first; press Ctrl-C to give up waiting."
-    kill -INT $old_bots
-    while [[ -n $(running_bots) ]]; do
-        sleep 2
-    done
+# Two copies on one account keep disconnecting each other.
+if [[ -s server.conf ]]; then
+    echo "If the bot also runs on your server, stop it there first: scripts/run_server.sh --stop" >&2
 fi
+scripts/stop_bot.sh
 cp lichess/config.yml lichess-bot/config.yml
 if [[ ${STORMEFISH_MATCHMAKING:-0} == 1 ]]; then
     sed -i 's/^\(  allow_matchmaking:\) false/\1 true/' lichess-bot/config.yml
