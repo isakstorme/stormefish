@@ -86,7 +86,16 @@ impl Table {
             // Safety: a prefetch is only a hint, and the slot is a valid reference.
             unsafe { _mm_prefetch::<_MM_HINT_T0>(std::ptr::from_ref(self.slot(key)).cast()) };
         }
-        #[cfg(not(target_arch = "x86_64"))]
+        #[cfg(target_arch = "aarch64")]
+        // Safety: a prefetch is only a hint, and the slot is a valid reference.
+        unsafe {
+            std::arch::asm!(
+                "prfm pldl1keep, [{}]",
+                in(reg) std::ptr::from_ref(self.slot(key)),
+                options(nostack, preserves_flags, readonly)
+            )
+        };
+        #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
         let _ = key;
     }
 
