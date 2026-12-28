@@ -176,8 +176,6 @@ read them. For the engine, copy the output 8 times, which gives the same scores:
 cargo run --release --manifest-path training/trainer/Cargo.toml -- copy-output old.bin new.bin
 ```
 
-The `own-games` network in the engine was converted in this way, until a new one is trained.
-
 One game in 100 is kept apart. `trainer evaluate` compares the error on those with
 the error on positions trained on: if the first is clearly larger, the network
 remembers its positions instead of learning from them, and needs more data. Only a
@@ -201,10 +199,10 @@ Every network that was tried. The files are in the `networks` release on GitHub.
 | leela-r10-b8-1024 | 2026-12-28 | The same as leela-512 | `HIDDEN=1024 RESULT_SHARE=0.1`, 8 outputs, 10% result, 120 superbatches, 2 hours. Scores as large as those of leela-1024 | 0.01774 / 0.01823, measured with 30% result like the others | +16 Elo at 5+0.05 against leela-1024 |
 | leela-kings-1024 | 2026-12-28 | The same as leela-512 | `KING_BUCKETS=yes HIDDEN=1024 RESULT_SHARE=0.1`, 8 outputs, 120 superbatches, 3 hours. Scores as large as those of leela-r10-b8-1024 in the bot's games, 8% larger in games at 1,000 nodes per move | 0.01668 / 0.01736, measured with 30% result | +36 Elo at 5+0.05 against leela-r10-b8-1024. In the engine |
 | second-128 | 2026-12-28 | Own games, seeds 2 to 5, about 72 million positions. 2 and 3 as for `first`, 4 and 5 played by v4 (its network is `first`) | 128 hidden neurons, 30% result, 30 superbatches | 0.00945 / 0.00976 (other positions than for `first`) | Not played |
-| second-256 | 2026-12-28 | The same as second-128 | 256 hidden neurons, otherwise the same | 0.00904 / 0.00964, the lowest of the three | +110 Elo at 5+0.05 against `first`. In the `own-games` build |
+| second-256 | 2026-12-28 | The same as second-128 | 256 hidden neurons, otherwise the same | 0.00904 / 0.00964, the lowest of the three | +110 Elo at 5+0.05 against `first`. In v4.3, in the `own-games` build |
 | second-512 | 2026-12-28 | The same as second-128 | 512 hidden neurons, otherwise the same | 0.00859 / 0.00970: it still remembers its positions | Not played |
 | third-256 | 2026-12-28 | Own games, seeds 2 to 7, about 108 million positions. 6 and 7 were played by the version whose network is `second-256` | 256 hidden neurons, 8 outputs, 30% result, 30 superbatches (`01c4021`), 8 minutes. Scores 9% larger than those of second-256 | 0.00967 / 0.01002 (other positions than for `second`): it remembers its positions less than second-256 | +46 Elo at 50 ms per move against second-256 |
-| third-r10-256 | 2026-12-28 | The same as third-256 | `RESULT_SHARE=0.1`, otherwise the same. Scores 1% larger than those of second-256 | 0.01029 / 0.01055, measured with 30% result | +79 Elo at 50 ms per move against second-256 |
+| third-r10-256 | 2026-12-28 | The same as third-256 | `RESULT_SHARE=0.1`, otherwise the same. Scores 1% larger than those of second-256 in the bot's games, 6% smaller in games at 1,000 nodes per move | 0.01029 / 0.01055, measured with 30% result | +50 Elo at 5+0.05 against second-256. In the `own-games` build |
 | third-512 | 2026-12-28 | The same as third-256 | 512 hidden neurons, otherwise the same, 15 minutes | 0.00925 / 0.00998: hardly better than third-256, and slower | Not played |
 | third-r0-256 | 2026-12-28 | The same as third-256 | `RESULT_SHARE=0`, otherwise the same | 0.01107 / 0.01126, measured with 30% result | Not played yet |
 | third-r10-512 | 2026-12-28 | The same as third-256 | `HIDDEN=512 RESULT_SHARE=0.1`, otherwise the same, 16 minutes | 0.00992 / 0.01033, measured with 30% result: 2% lower than third-r10-256 | Not played yet |
