@@ -52,6 +52,7 @@ Largest possible gain first:
 | 2026-12-28 | The normal build against the `own-games` build, only to know the difference | +120 to +220 | **+167 (+151 to +184)**, 1,008 games | Only for information |
 | 2026-12-28 | Correction history also by the pieces other than pawns of each side, and learning faster (`correction-history-2`, first commit) | +3 to +12 | Quick test: +10 (-3 to +23), 1,008 games. **Full test: +9 (+3 to +14)**, 4,032 games, won (LLR 4.30) | Merged. A table by only the last move was dropped before a match: it made balanced positions worse |
 | 2026-12-28 | Correction history also by the last two moves (`correction-history-2`, second commit), against the first commit | -3 to +6 | Quick test: -14 (-27 to -1), 1,008 games | Dropped. It made the evaluation slightly more accurate, but cost 2.6% more instructions and needed 13% more nodes in the bench |
+| 2026-12-28 | The search changes with the `own-games` network: 5d443c7 against 2e256f9, so mainly the better correction history | +3 to +15 | Running, at most 2,016 games | |
 
 ## Merged without a match
 
