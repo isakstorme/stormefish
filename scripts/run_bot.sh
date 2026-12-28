@@ -44,11 +44,12 @@ done
 
 cargo build --release --quiet
 # Stormefish's additions to lichess-bot; applied once, kept across restarts.
-patch=lichess/lichess-bot.patch
-if ! git -C lichess-bot apply --reverse --check "../$patch" 2>/dev/null; then
-    git -C lichess-bot apply "../$patch" ||
-        echo "Warning: $patch does not apply to this lichess-bot; running without it." >&2
-fi
+for patch in lichess/*.patch; do
+    if ! git -C lichess-bot apply --reverse --check "../$patch" 2>/dev/null; then
+        git -C lichess-bot apply "../$patch" ||
+            echo "Warning: $patch does not apply to this lichess-bot; running without it." >&2
+    fi
+done
 # Two copies on one account keep disconnecting each other.
 if [[ -s server.conf ]]; then
     echo "If the bot also runs on your server, stop it there first: scripts/run_server.sh --stop" >&2
