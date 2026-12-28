@@ -182,7 +182,10 @@ the result of the game (30%).
 - **Hidden layer:** 512 values (`HIDDEN`), each the sum of the weights of the pieces on the
   board. They exist twice, as seen by White and by Black.
 - **Output:** the hidden values are limited to 0 to 1 and squared (SCReLU), then
-  multiplied by the output weights and added up.
+  multiplied by the output weights and added up. There are 8 sets of output weights, and
+  the number of pieces on the board chooses one (2 to 5 pieces the first, 30 to 32 the
+  last), so that the network can judge openings and endgames differently. The present
+  networks were trained with one output, so their 8 sets are equal.
 
 All of it uses whole numbers. A move changes few pieces, so the hidden values are
 not computed again: the evaluator remembers them for each ply, compares the pieces with
