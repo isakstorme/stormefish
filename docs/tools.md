@@ -209,10 +209,10 @@ bottom of each file:
 | `src/position.rs` | Castling, en passant and promotion, equal hashes for equal positions, null moves, and refusing invalid FEN |
 | `src/movegen.rs` | Legal moves in tricky positions, and whether a game is won or drawn |
 | `src/san.rs` | Reading and writing moves like Nf3 |
-| `src/search.rs` | Finding mates (also with four threads), positions without legal moves, exchange evaluation, repetition, the scores of continuation history, and searching without some moves |
+| `src/search.rs` | Finding mates (also with four threads), positions without legal moves, exchange evaluation, repetition, no time limit while pondering and the clock from `ponderhit`, the scores of continuation history, and searching without some moves |
 | `src/network.rs` | The score equals that of a slow and simple calculation, in every puzzle position and after every legal move from it. Some scores computed by the trainer. The versions for processors with and without AVX2 agree. The weights are small enough for the short numbers used |
 | `src/eval.rs` | The hand-written evaluation: symmetry between colours, dangers to a king, passed and doubled pawns, and insufficient material |
-| `src/time.rs` | Never planning more time than is left, keeping some back for lag, and less time for a clear move |
+| `src/time.rs` | Never planning more time than is left, keeping some back for lag, counting pondering as thinking, and less time for a clear move |
 | `src/tt.rs` | Packing of table entries |
 | `src/searched_book.rs` | Reading and writing the file, position keys, refusing a damaged one, the random choice, and leaving repetitions to the search |
 | `src/pgn.rs` | Reading tags and moves, without comments and variations, also when a line is damaged |
@@ -226,7 +226,8 @@ The `tests/` folder holds tests that use the whole program:
 
 - `uci.rs` starts the engine binary and talks UCI to it like lichess-bot does: the
   handshake and options, legal moves through a game, a book file
-  being used only when asked for, only when playing and not when damaged, mate in one, `stop` after `go infinite`, `bench`, and the null move
+  being used only when asked for, only when playing and not when damaged, mate in one, `stop` after `go infinite`, `bench`, pondering (no answer before `ponderhit` or `stop`,
+  and exactly one after, however fast the messages come), and the null move
   `0000` when there is no legal move
 - `movegen.rs` checks our own move generator: the known perft counts of six
   positions, and over 100,000 positions from random games against cozy-chess,

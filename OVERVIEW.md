@@ -148,6 +148,19 @@ nodes. When playing on a clock, it also stops early if there is only one legal
 move or it has found a mate that deeper search cannot improve, and thinks for a shorter or
 longer time depending on how clear the best move is.
 
+**Pondering** (off by default) is searching while the opponent thinks. The engine names the
+reply that it expects, from the table, and a program that wants it to ponder sends the
+position after that reply with `go ponder`.
+
+- *Until the opponent moves* there is no time limit. The search only notes after each depth
+  whether it would have stopped there. It goes on also with one legal move, since that fills
+  the table for the next one, but not after finding a mate.
+- *The expected move* (`ponderhit`): the search goes on, and the time spent pondering counts
+  as thinking. So it answers at once if it would have stopped by then, and otherwise when it
+  would have stopped without pondering. That saves time for later moves.
+- *Another move* (`stop`): the search ends, and the next one starts as usual. The table keeps
+  what was found.
+
 ### `src/time.rs`: time management
 
 `Limits` holds what a `go` command asked for: depth, nodes, time per move or the
@@ -166,6 +179,10 @@ two signs of how clear the choice is:
   at about 65%, and 0.4 times at 95%, as when taking back a queen.
 
 The hard limit does not change, so this cannot lose a game on time.
+
+After pondering, `ponder_deadline` moves the hard limit. The search stops when the hard limit
+has passed since the search *started*, but not before `ponderhit`. So our own clock never
+runs for longer than the hard limit, which already leaves out `Move Overhead`.
 
 ### `src/tt.rs`: transposition table
 
@@ -257,13 +274,19 @@ Reads the tags and moves of games from a PGN file, for `examples/build_book.rs`.
 ### `src/uci.rs`: UCI interface
 
 - Reads commands from standard input: `uci`, `isready`, `ucinewgame`,
-  `setoption`, `position`, `go`, `stop` and `quit`.
+  `setoption`, `position`, `go`, `ponderhit`, `stop` and `quit`.
 - The search runs on a **worker thread** and is interrupted through a shared
   atomic flag, so `stop` works while the engine is thinking.
-- Options: `Hash` (table size in MB), `Threads`, `BookFile` (the path of a book of
+- Every `go ponder` makes a new place where `ponderhit` writes its time once. The worker
+  looks there during the search, and again before it answers. So the message can come before
+  the search has started or after it has finished, and cannot reach a later search. Every
+  other command that ends a search also ends pondering, and so does the end of the input.
+- Options: `Hash` (table size in MB), `Threads`, `Ponder` (name the expected reply, as in
+  `bestmove e2e4 ponder e7e5`; off by default), `BookFile` (the path of a book of
   searched positions) and `Move Overhead` (ms set aside for lag).
 - The book is used only with a clock or a fixed time per move, not for analysis
-  to a fixed depth or an infinite search.
+  to a fixed depth or an infinite search. While pondering, a book move waits for the
+  opponent's move, and "out of book" is only printed when the guess was right.
 
 ### `src/lib.rs`
 

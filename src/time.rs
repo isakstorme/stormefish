@@ -1,7 +1,8 @@
 //! Time management: how long to think about a move, given the limits of a
 //! `go` command.
 
-use std::time::Duration;
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug, Default)]
 pub struct Limits {
@@ -12,6 +13,10 @@ pub struct Limits {
     pub clock: Option<(Duration, Duration)>,
     pub moves_to_go: Option<u32>,
     pub overhead: Duration,
+    /// Only when pondering: the moment the opponent played the expected move. There is no
+    /// limit on the time until this is set. Each search has its own, so a late `ponderhit`
+    /// can never reach the next one.
+    pub ponderhit: Option<Arc<OnceLock<Instant>>>,
 }
 
 impl Limits {
@@ -40,6 +45,13 @@ impl Limits {
     }
 }
 
+/// When a search that pondered must stop. The time spent pondering counts as thinking, so
+/// it stops when it would have without pondering, but not before `hit`. That is never later
+/// than `hit + hard`, and only the time after `hit` is on our clock.
+pub fn ponder_deadline(start: Instant, hit: Instant, hard: Duration) -> Instant {
+    hit.max(start + hard)
+}
+
 /// How much of the soft limit to use on a clock.
 ///
 /// `stable` is how many iterations in a row kept the best move. A new best move may well
@@ -65,6 +77,16 @@ mod tests {
         assert!(patience(0, 0.65) > 1.0 && patience(100, 0.65) < 1.0);
         // A clear choice, and two moves that are about as good.
         assert!(patience(100, 0.97) < 0.4 && patience(100, 0.5) > 1.0);
+    }
+
+    #[test]
+    fn pondering_counts_as_thinking() {
+        let (start, second) = (Instant::now(), Duration::from_secs(1));
+        // Hit after 1 of 3 seconds: 2 are left. After 10 seconds: none.
+        assert_eq!(ponder_deadline(start, start + second, 3 * second), start + 3 * second);
+        assert_eq!(ponder_deadline(start, start + 10 * second, 3 * second), start + 10 * second);
+        // Hit at once: the whole limit, but no more.
+        assert_eq!(ponder_deadline(start, start, 3 * second), start + 3 * second);
     }
 
     #[test]
