@@ -38,7 +38,7 @@ each idea, and [OVERVIEW.md](OVERVIEW.md) describes how the code does it.
 | [Killer moves](https://www.chessprogramming.org/Killer_Move) | Tries quiet moves that worked in similar positions |
 | [History](https://www.chessprogramming.org/History_Heuristic) | Prefers quiet moves that have worked before, also as an answer to the previous moves |
 
-**Evaluation:** an [NNUE](https://www.chessprogramming.org/NNUE) network with 512 hidden
+**Evaluation:** an [NNUE](https://www.chessprogramming.org/NNUE) network with 1024 hidden
 values for each side, trained on open data from games of Leela Chess Zero
 ([how it was trained](training/README.md)). A second, weaker network has learned only from
 games Stormefish played against itself: see [Build and test](#build-and-test).
