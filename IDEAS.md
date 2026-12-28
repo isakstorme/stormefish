@@ -235,8 +235,9 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       guesses were right.
       - *Not measured yet:* how much it gains. Play `;Ponder=true` against the same
         engine without it, with two cores for each game.
-      - *Next:* use more time for each move when pondering, since part of it is free. Now
-        the time that is saved only makes the later moves longer.
+      - *Tried:* 1.5 times as long for each move when pondering, since part of it is free
+        (`ponder-time`): +1 Elo (-4 to +7) in 3,024 games at 5+0.05, so not merged. If it is
+        tried again, do it at a longer time control, or only with an increment.
 - [ ] **An opening book of its own:** positions that Stormefish has searched in
       advance, so it saves time in the opening and still plays its own moves. On
       Lichess it now plays without a book, and spent about 5 seconds a move in the
