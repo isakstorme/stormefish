@@ -21,6 +21,7 @@ on:
       time: { description: Clock in seconds or ms per move, required: true, default: 5+0.05 }
       features: { description: 'Cargo features for both builds, such as own-games', default: '' }
       ponder: { description: Both engines think in the opponent's time, type: boolean, default: false }
+      openings: { description: 'File in openings/, without .txt', default: lichess }
       id: { description: Any text to recognise the run by, required: true, default: by hand }
   pull_request:
     paths: ['.github/workflows/match*.yml', scripts/cloud_round.sh, examples/match.rs]
@@ -46,6 +47,7 @@ jobs:
       JOBS: ${{ inputs.id && '18' || '4' }}
       FEATURES: ${{ inputs.features }}
       PONDER: ${{ inputs.ponder }}
+      OPENINGS: ${{ inputs.openings || 'lichess' }}
     outputs:
       jobs: ${{ steps.plan.outputs.jobs }}
       next: ${{ steps.plan.outputs.next }}
@@ -62,6 +64,7 @@ jobs:
           mkdir out
           [[ $MAX =~ ^[0-9]+$ ]] && (( MAX > 0 && MAX <= 20000 )) || { echo "games must be 1 to 20000"; exit 1; }
           [[ $FEATURES =~ ^[a-z,-]*$ ]] || { echo "features must be names such as own-games"; exit 1; }
+          [[ $OPENINGS =~ ^[a-z-]+$ ]] || { echo "openings must be a name such as lichess"; exit 1; }
           build() { # <name> <branch or commit>
               local commit
               commit=$(git rev-parse --verify --quiet "origin/$2^{commit}" || git rev-parse --verify "$2^{commit}")
@@ -74,13 +77,14 @@ jobs:
           new=$(build new "$NEW")
           base=$(build base "$BASE")
           cargo build --release --quiet --example match
-          cp target/release/examples/match openings/lichess.txt scripts/cloud_round.sh out/
+          cp target/release/examples/match scripts/cloud_round.sh out/
+          cp "openings/$OPENINGS.txt" out/openings.txt
           [[ $PONDER != true ]] || touch out/ponder # for match-round.yml
           pace="$TIME (seconds + seconds per move)"
           [[ $TIME == *+* ]] || pace="$TIME ms per move"
           {
               echo "A: $NEW ($new), against $BASE ($base)${FEATURES:+, both built with $FEATURES}"
-              echo "$pace, 1 thread$([[ ! -e out/ponder ]] || echo ', pondering'), on GitHub:"
+              echo "$pace, 1 thread$([[ ! -e out/ponder ]] || echo ', pondering')$([[ $OPENINGS == lichess ]] || echo ", $OPENINGS openings"), on GitHub:"
           } | tee out/header.txt
       - name: Plan the first round
         id: plan

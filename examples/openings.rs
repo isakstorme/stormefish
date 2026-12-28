@@ -1,4 +1,4 @@
-//! Picks realistic, balanced openings for `match.rs` from a PGN file on standard
+//! Picks realistic openings for `match.rs` from a PGN file on standard
 //! input, and writes them to standard output.
 //!
 //! Use the Lichess database (https://database.lichess.org, CC0). The first part of
@@ -7,9 +7,12 @@
 //!   curl -r 0-419430399 <month>.pgn.zst | zstdcat |
 //!     cargo run --release --example openings -- <stockfish> <count> > openings/lichess.txt
 //!
+//! These are balanced. For openings in which one side is better, which give fewer draws, add
+//! the smallest and largest advantage in centipawns, such as `80 120`.
+//!
 //! It takes the first 8 to 12 moves of each side from games between strong players,
-//! without bullet games. Each position is used once, and only if Stockfish finds it
-//! balanced. A line holds the moves from the starting position. The same input and
+//! without bullet games. Each position is used once, and only if Stockfish finds
+//! the advantage of either side within the limits. A line holds the moves from the starting position. The same input and
 //! Stockfish version give the same openings.
 
 use std::collections::HashSet;
@@ -23,8 +26,8 @@ use stormefish::san::parse_san;
 const MIN_RATING: u32 = 2200;
 /// Moves of both sides together.
 const PLIES: [usize; 5] = [16, 18, 20, 22, 24];
-/// Largest advantage for either side, in centipawns.
-const MAX_SCORE: i32 = 50;
+/// The advantage of either side in balanced openings, in centipawns.
+const BALANCED: (i32, i32) = (0, 50);
 const NODES: u32 = 50_000;
 
 struct Stockfish {
@@ -96,8 +99,10 @@ fn opening(movetext: &str, plies: usize) -> Option<(String, Position)> {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [stockfish, count] = args.as_slice() else {
-        return Err("usage: openings <stockfish> <count> < games.pgn > openings.txt".into());
+    let (stockfish, count, (min, max)) = match args.as_slice() {
+        [stockfish, count] => (stockfish, count, BALANCED),
+        [stockfish, count, min, max] => (stockfish, count, (min.parse()?, max.parse()?)),
+        _ => return Err("usage: openings <stockfish> <count> [<min> <max>] < games.pgn > openings.txt".into()),
     };
     let count: usize = count.parse()?;
     let mut stockfish = Stockfish::start(stockfish)?;
@@ -106,7 +111,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (mut strong, mut slow_enough) = (0, false);
     let (mut games, mut tried, mut kept) = (0, 0, 0);
     writeln!(out, "# Openings for examples/match.rs, made by examples/openings.rs from the")?;
-    writeln!(out, "# Lichess database (https://database.lichess.org, CC0).")?;
+    writeln!(out, "# Lichess database (https://database.lichess.org, CC0). One side is {min} to {max}")?;
+    writeln!(out, "# centipawns better, according to Stockfish.")?;
     for line in io::stdin().lock().lines() {
         let line = line?;
         if let Some(event) = tag(&line, "Event") {
@@ -127,7 +133,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             continue;
         }
         tried += 1;
-        if stockfish.score(&position)?.is_some_and(|score| score.abs() <= MAX_SCORE) {
+        if stockfish.score(&position)?.is_some_and(|score| (min..=max).contains(&score.abs())) {
             writeln!(out, "{moves}")?;
             kept += 1;
             if kept == count {

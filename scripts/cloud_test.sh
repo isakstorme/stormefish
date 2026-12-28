@@ -4,7 +4,7 @@
 #
 #   scripts/cloud_test.sh [--quick] [--new <git ref>] [--base <git ref>]
 #                         [--sprt <elo0> <elo1>] [--games <max>] [--time <time>]
-#                         [--features own-games] [--ponder]
+#                         [--features own-games] [--ponder] [--openings unbalanced]
 #   scripts/cloud_test.sh --result <run>     wait for a test and print its result
 #
 # --new    the branch or commit to test (default: the current branch)
@@ -12,6 +12,9 @@
 #          trained only on Stormefish's own games
 # --ponder  both sides think in the opponent's time. This plays half as many games at once,
 #          so it takes twice the computer hours
+# --openings  the file in openings/ to start from, without .txt (default: lichess, balanced).
+#          In unbalanced, one side is better, for fewer draws. Elo differences from the two
+#          cannot be compared
 # The other options are those of scripts/test_change.sh, with at most 20000 games.
 #
 # GitHub allows this for testing the project itself. Do not use it for anything
@@ -42,6 +45,7 @@ games=20000
 time=5+0.05
 features=
 ponder=
+openings=
 for arg in "$@"; do
     if [[ $arg == --quick ]]; then
         sprt=(0 30)
@@ -54,7 +58,7 @@ while [[ $# -gt 0 ]]; do
         --result)
             [[ $# -eq 2 ]] || { echo "--result needs the number of a run" >&2; exit 2; }
             result "$2"; exit ;;
-        --new | --base | --games | --time | --features)
+        --new | --base | --games | --time | --features | --openings)
             [[ $# -ge 2 ]] || { echo "$1 needs a value" >&2; exit 2; }
             declare "${1#--}=$2"; shift 2 ;;
         --ponder) ponder=true; shift ;;
@@ -91,10 +95,10 @@ fi
 
 id=$(date +%m%d-%H%M%S)
 # The workflow on main learns about features with the release after 4.2, and about
-# pondering with the one after 4.3.
+# pondering and openings with the one after 4.3.
 ref=main
-[[ -z $features$ponder ]] || ref=main-candidate
-gh workflow run match.yml --ref "$ref" ${features:+-f features="$features"} ${ponder:+-f ponder=true} -f new="$new" -f base="$base" -f elo0="${sprt[0]}" \
+[[ -z $features$ponder$openings ]] || ref=main-candidate
+gh workflow run match.yml --ref "$ref" ${features:+-f features="$features"} ${ponder:+-f ponder=true} ${openings:+-f openings="$openings"} -f new="$new" -f base="$base" -f elo0="${sprt[0]}" \
     -f elo1="${sprt[1]}" -f games="$games" -f time="$time" -f id="$id" > /dev/null
 for _ in {1..20}; do
     run=$(gh run list --workflow match.yml --limit 10 --json databaseId,displayTitle \

@@ -44,7 +44,7 @@ jobs:
           threads=$(( $(nproc) / share > 0 ? $(nproc) / share : 1 ))
           lscpu | grep 'Model name'
           ./match "./new$options" "./base$options" "$GAMES" "$TIME" "$threads" \
-              --openings lichess.txt --save "$RESULT.txt"
+              --openings openings.txt --save "$RESULT.txt"
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ env.RESULT }}
