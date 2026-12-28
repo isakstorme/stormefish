@@ -184,8 +184,8 @@ threads (`Threads`) and how much memory (`Hash`, in MB) the engine uses. Then re
 bot. Nothing needs to be built for this.
 
 With 7 or fewer pieces on the board, the bot plays the move from Lichess's online
-endgame tablebase instead of searching, as long as it has at least 10 seconds
-left. This is set under `online_moves:` in `lichess/config.yml`.
+endgame tablebase instead of searching, however little time is left. If the tablebase does
+not answer, the engine moves. This is set under `online_moves:` in `lichess/config.yml`.
 
 ### Challenging other bots
 
