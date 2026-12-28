@@ -72,3 +72,21 @@ same as for v4 above, where the estimate was 3253 ± 20.
 Estimated CCRL blitz rating: 3339 ± 21
 
 Against v4 at 20+0.2: +73 Elo (95% +62 to +85) in 1,008 games.
+
+## 2026-12-28, v4.2, CCRL scale
+
+204 games against each engine at 10+0.1, 1 thread (run 52193471925). The opponents are
+stronger than for v4.1, because v4.2 was expected to be above most of the old ones, so the
+two estimates share only one opponent.
+
+| Opponent | CCRL blitz | Wins | Draws | Losses | Score | Rating |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| avalanche-2.1.0 | 3391 | 107 | 83 | 14 | 72.8% | 3562 |
+| carp-3.0.1 | 3525 | 38 | 134 | 32 | 51.5% | 3535 |
+| sirius-9.0 | 3528 | 48 | 109 | 47 | 50.2% | 3530 |
+| akimbo-1.0.0 | 3569 | 12 | 111 | 81 | 33.1% | 3447 |
+| blackmarlin-9.0 | 3590 | 18 | 109 | 77 | 35.5% | 3487 |
+
+Estimated CCRL blitz rating: 3512 ± 14
+
+Against v4.1 at 20+0.2: +252 Elo (95% +234 to +272) in 1,008 games.
