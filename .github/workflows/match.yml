@@ -19,6 +19,7 @@ on:
       elo1: { description: SPRT upper Elo, required: true, default: '10' }
       games: { description: 'Most games, up to 20000', required: true, default: '20000' }
       time: { description: Clock in seconds or ms per move, required: true, default: 5+0.05 }
+      features: { description: 'Cargo features for both builds, such as own-games', default: '' }
       id: { description: Any text to recognise the run by, required: true, default: by hand }
   pull_request:
     paths: ['.github/workflows/match*.yml', scripts/cloud_round.sh, examples/match.rs]
@@ -42,6 +43,7 @@ jobs:
       ELO0: ${{ inputs.elo0 || '0' }}
       ELO1: ${{ inputs.elo1 || '10' }}
       JOBS: ${{ inputs.id && '18' || '4' }}
+      FEATURES: ${{ inputs.features }}
     outputs:
       jobs: ${{ steps.plan.outputs.jobs }}
       next: ${{ steps.plan.outputs.next }}
@@ -57,11 +59,12 @@ jobs:
           shopt -s inherit_errexit # a failed build in $(...) must stop the job
           mkdir out
           [[ $MAX =~ ^[0-9]+$ ]] && (( MAX > 0 && MAX <= 20000 )) || { echo "games must be 1 to 20000"; exit 1; }
+          [[ $FEATURES =~ ^[a-z,-]*$ ]] || { echo "features must be names such as own-games"; exit 1; }
           build() { # <name> <branch or commit>
               local commit
               commit=$(git rev-parse --verify --quiet "origin/$2^{commit}" || git rev-parse --verify "$2^{commit}")
               git worktree add --quiet --detach "../$1" "$commit"
-              cargo build --release --quiet --bin stormefish --manifest-path "../$1/Cargo.toml"
+              cargo build --release --quiet --bin stormefish --features "$FEATURES" --manifest-path "../$1/Cargo.toml"
               cp "../$1/target/release/stormefish" "out/$1"
               echo "${commit:0:7}"
           }
@@ -73,7 +76,7 @@ jobs:
           pace="$TIME (seconds + seconds per move)"
           [[ $TIME == *+* ]] || pace="$TIME ms per move"
           {
-              echo "A: $NEW ($new), against $BASE ($base)"
+              echo "A: $NEW ($new), against $BASE ($base)${FEATURES:+, both built with $FEATURES}"
               echo "$pace, 1 thread, on GitHub:"
           } | tee out/header.txt
       - name: Plan the first round

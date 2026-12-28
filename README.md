@@ -334,6 +334,7 @@ public repository, so this computer is not needed while it runs:
 ```sh
 git push                                    # it tests what is on GitHub
 scripts/cloud_test.sh --quick               # the options are those of test_change.sh
+scripts/cloud_test.sh --quick --features own-games   # both sides with the own-games network
 scripts/cloud_test.sh --result <run>        # wait for the result and print it
 ```
 
