@@ -283,10 +283,12 @@ fn output_avx2(us: &Values, them: &Values, weights: &[Values; 2]) -> i32 {
     let one = _mm256_set1_epi16(QA as i16);
     let mut sums = zero;
     for (values, weights) in [us, them].into_iter().zip(weights) {
-        for (values, weights) in values.as_chunks::<16>().0.iter().zip(weights.as_chunks::<16>().0) {
+        let (values, weights) = (values.as_chunks::<16>().0, weights.as_chunks::<16>().0);
+        // With an index, the compiler unrolls the loop, which it does not for `zip`.
+        for i in 0..HIDDEN / 16 {
             // Safety: both are 16 numbers of 2 bytes, and need no alignment.
             let (values, weights) = unsafe {
-                (_mm256_loadu_si256(values.as_ptr().cast()), _mm256_loadu_si256(weights.as_ptr().cast()))
+                (_mm256_loadu_si256(values[i].as_ptr().cast()), _mm256_loadu_si256(weights[i].as_ptr().cast()))
             };
             let values = _mm256_min_epi16(_mm256_max_epi16(values, zero), one);
             let products = _mm256_mullo_epi16(values, weights);
