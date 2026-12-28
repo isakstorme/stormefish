@@ -22,7 +22,7 @@ permissions:
 jobs:
   play:
     runs-on: ubuntu-24.04
-    timeout-minutes: 240 # 224 games at 20+0.2 take about 2 hours
+    timeout-minutes: 350 # 224 games at 20+0.2 take about 2 hours, and 4 when pondering
     strategy:
       matrix:
         job: ${{ fromJSON(inputs.jobs) }}
@@ -36,11 +36,14 @@ jobs:
       - name: Play
         run: |
           chmod +x match new base
-          # Half the threads, so that games do not share a processor core.
-          threads=$(( $(nproc) / 2 > 0 ? $(nproc) / 2 : 1 ))
+          options=';OwnBook=false' # versions up to 4.2 have a book; later ones ignore this
+          # Half the threads, so that games do not share a processor core. When pondering,
+          # both engines of a game think at once, so each game needs two cores.
+          share=2
+          if [[ -e ponder ]]; then options+=';Ponder=true' share=4; fi
+          threads=$(( $(nproc) / share > 0 ? $(nproc) / share : 1 ))
           lscpu | grep 'Model name'
-          # Versions up to 4.2 have a book of their own; later ones ignore this option.
-          ./match './new;OwnBook=false' './base;OwnBook=false' "$GAMES" "$TIME" "$threads" \
+          ./match "./new$options" "./base$options" "$GAMES" "$TIME" "$threads" \
               --openings lichess.txt --save "$RESULT.txt"
       - uses: actions/upload-artifact@v7
         with:

@@ -350,6 +350,7 @@ public repository, so this computer is not needed while it runs:
 git push                                    # it tests what is on GitHub
 scripts/cloud_test.sh --quick               # the options are those of test_change.sh
 scripts/cloud_test.sh --quick --features own-games   # both sides with the own-games network
+scripts/cloud_test.sh --ponder --sprt 0 5   # both sides think in the opponent's time
 scripts/cloud_test.sh --result <run>        # wait for the result and print it
 ```
 

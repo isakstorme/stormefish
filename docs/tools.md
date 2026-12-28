@@ -56,7 +56,7 @@ played twice with colours swapped for fairness. The time is a clock with an incr
 whose clock runs out loses, and those games are counted. Games run in parallel threads. It reports the score, the Elo difference
 and a 95% confidence interval.
 
-Pondering is off, also in all scripts. An engine with `;Ponder=true` after its path thinks in
+Pondering is off, also in the scripts, except in `scripts/cloud_test.sh --ponder`. An engine with `;Ponder=true` after its path thinks in
 the opponent's time, and the result says how often it guessed the move. Then both engines can
 think at once, so **each game needs two processor cores**: play at most half as many games at
 a time as there are cores. Otherwise the engines take time from each other.
@@ -131,7 +131,8 @@ Starts `.github/workflows/match.yml`, which builds both engines once and plays r
 of 18 jobs (`match-round.yml`). Each job saves its result with `match.rs --save`;
 `scripts/cloud_round.sh` adds up all results with `match.rs total`, and decides whether
 to play another round. SPRT is only checked between rounds, so a match can play some
-more games than needed. A pull request that changes the workflow plays 40 fast games of
+more games than needed. With `--ponder` each computer plays half as many games at once,
+so that every engine has a processor core. A pull request that changes the workflow plays 40 fast games of
 the engine against itself, to check that it still works.
 
 ### `scripts/cloud_hours.sh`: how much was used

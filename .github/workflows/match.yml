@@ -20,6 +20,7 @@ on:
       games: { description: 'Most games, up to 20000', required: true, default: '20000' }
       time: { description: Clock in seconds or ms per move, required: true, default: 5+0.05 }
       features: { description: 'Cargo features for both builds, such as own-games', default: '' }
+      ponder: { description: Both engines think in the opponent's time, type: boolean, default: false }
       id: { description: Any text to recognise the run by, required: true, default: by hand }
   pull_request:
     paths: ['.github/workflows/match*.yml', scripts/cloud_round.sh, examples/match.rs]
@@ -44,6 +45,7 @@ jobs:
       ELO1: ${{ inputs.elo1 || '10' }}
       JOBS: ${{ inputs.id && '18' || '4' }}
       FEATURES: ${{ inputs.features }}
+      PONDER: ${{ inputs.ponder }}
     outputs:
       jobs: ${{ steps.plan.outputs.jobs }}
       next: ${{ steps.plan.outputs.next }}
@@ -73,11 +75,12 @@ jobs:
           base=$(build base "$BASE")
           cargo build --release --quiet --example match
           cp target/release/examples/match openings/lichess.txt scripts/cloud_round.sh out/
+          [[ $PONDER != true ]] || touch out/ponder # for match-round.yml
           pace="$TIME (seconds + seconds per move)"
           [[ $TIME == *+* ]] || pace="$TIME ms per move"
           {
               echo "A: $NEW ($new), against $BASE ($base)${FEATURES:+, both built with $FEATURES}"
-              echo "$pace, 1 thread, on GitHub:"
+              echo "$pace, 1 thread$([[ ! -e out/ponder ]] || echo ', pondering'), on GitHub:"
           } | tee out/header.txt
       - name: Plan the first round
         id: plan
