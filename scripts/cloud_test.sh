@@ -4,9 +4,12 @@
 #
 #   scripts/cloud_test.sh [--quick] [--new <git ref>] [--base <git ref>]
 #                         [--sprt <elo0> <elo1>] [--games <max>] [--time <time>]
+#                         [--features own-games]
 #   scripts/cloud_test.sh --result <run>     wait for a test and print its result
 #
 # --new    the branch or commit to test (default: the current branch)
+# --features  build both sides with these Cargo features: own-games plays with the network
+#          trained only on Stormefish's own games
 # The other options are those of scripts/test_change.sh, with at most 20000 games.
 #
 # GitHub allows this for testing the project itself. Do not use it for anything
@@ -35,6 +38,7 @@ base=main
 sprt=(0 10)
 games=20000
 time=5+0.05
+features=
 for arg in "$@"; do
     if [[ $arg == --quick ]]; then
         sprt=(0 30)
@@ -47,7 +51,7 @@ while [[ $# -gt 0 ]]; do
         --result)
             [[ $# -eq 2 ]] || { echo "--result needs the number of a run" >&2; exit 2; }
             result "$2"; exit ;;
-        --new | --base | --games | --time)
+        --new | --base | --games | --time | --features)
             [[ $# -ge 2 ]] || { echo "$1 needs a value" >&2; exit 2; }
             declare "${1#--}=$2"; shift 2 ;;
         --quick) shift ;; # handled above, so that other options win
@@ -82,7 +86,10 @@ if [[ $new == "$(git rev-parse --abbrev-ref HEAD)" ]] &&
 fi
 
 id=$(date +%m%d-%H%M%S)
-gh workflow run match.yml --ref main -f new="$new" -f base="$base" -f elo0="${sprt[0]}" \
+# The workflow on main learns about features with the release after 4.2.
+ref=main
+[[ -z $features ]] || ref=main-candidate
+gh workflow run match.yml --ref "$ref" ${features:+-f features="$features"} -f new="$new" -f base="$base" -f elo0="${sprt[0]}" \
     -f elo1="${sprt[1]}" -f games="$games" -f time="$time" -f id="$id" > /dev/null
 for _ in {1..20}; do
     run=$(gh run list --workflow match.yml --limit 10 --json databaseId,displayTitle \
