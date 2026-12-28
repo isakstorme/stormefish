@@ -1,14 +1,14 @@
 //! Iterative-deepening principal variation search.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use crate::bitboard::BitBoard;
 use crate::eval::{PIECE_VALUE, insufficient_material};
 use crate::network::{Evaluator, MAX_SCORE};
 use crate::position::Position;
-use crate::time::{Limits, patience};
+use crate::time::{Limits, patience, ponder_deadline};
 use crate::tt::{Bound, Entry, Table};
 use crate::types::{Color, Move, Piece, Square};
 
@@ -184,12 +184,22 @@ pub struct Searcher {
     stopped: bool,
     nodes: u64,
     node_limit: u64,
+    start: Instant,
+    /// The hard limit on the time, and the moment when it is reached. While pondering, that
+    /// moment is not known yet.
+    hard: Option<Duration>,
     deadline: Option<Instant>,
+    /// While pondering: `Limits::ponderhit`.
+    pondering: Option<Arc<OnceLock<Instant>>>,
+    /// Pondering has already taken as long as the move is worth.
+    ready: bool,
     root_best: Option<Move>,
     /// Nodes this search spent on each move in the root position.
     root_nodes: Vec<(Move, u64)>,
     /// The last depth that was searched to the end, with its best move and score.
     finished: Option<(i32, Move, i32)>,
+    /// The opponent's most likely reply to the best move.
+    reply: Option<Move>,
     /// Moves that may not be played in the root position, to find the best of the others.
     pub excluded: Vec<Move>,
     /// Print UCI `info` lines while searching.
@@ -218,10 +228,15 @@ impl Searcher {
             stopped: false,
             nodes: 0,
             node_limit: u64::MAX,
+            start: Instant::now(),
+            hard: None,
             deadline: None,
+            pondering: None,
+            ready: false,
             root_best: None,
             root_nodes: Vec::new(),
             finished: None,
+            reply: None,
             excluded: Vec::new(),
             verbose: false,
         }
@@ -273,6 +288,19 @@ impl Searcher {
         self.finished
     }
 
+    /// The reply that the last search expects to its best move, if it knows one.
+    pub fn reply(&self) -> Option<Move> {
+        self.reply
+    }
+
+    /// The best reply to a move according to the table.
+    pub fn table_reply(&self, board: &Position, mv: Move) -> Option<Move> {
+        let mut next = board.clone();
+        next.play(mv);
+        // Two positions can have the same key, so the move may be impossible here.
+        self.tt.load(next.hash())?.mv.filter(|&reply| next.is_legal(reply))
+    }
+
     /// Finds the best move. `game` holds the hash of every earlier
     /// position in the game. Returns `None` only if there are no moves to
     /// choose from.
@@ -298,12 +326,17 @@ impl Searcher {
     }
 
     fn search_alone(&mut self, board: &Position, game: &[u64], limits: &Limits) -> Option<(Move, i32)> {
-        let start = Instant::now();
+        self.start = Instant::now();
+        let start = self.start;
         let (soft, hard) = limits.budget();
-        self.deadline = hard.map(|t| start + t);
+        self.hard = hard;
+        self.pondering = limits.ponderhit.clone();
+        self.deadline = hard.filter(|_| self.pondering.is_none()).map(|t| start + t);
+        self.ready = false;
         self.node_limit = limits.nodes.unwrap_or(u64::MAX);
         self.nodes = 0;
         self.finished = None;
+        self.reply = None;
         self.stopped = false;
         self.path = game.to_vec();
         self.moves.clear();
@@ -350,7 +383,10 @@ impl Searcher {
             // the previous best move is always searched first.
             if let Some(mv) = self.root_best {
                 stable = if mv == best { stable + 1 } else { 0 };
+                // In a long search, the table may have lost the reply that it knew before.
+                let known = self.reply.filter(|_| mv == best);
                 best = mv;
+                self.reply = self.table_reply(board, best).or(known);
             }
             if self.stopped {
                 break;
@@ -367,9 +403,13 @@ impl Searcher {
             } else {
                 soft
             };
-            if soft.is_some_and(|t| start.elapsed() >= t)
-                || (timed && (legal.len() == 1 || MATE - score.abs() <= depth))
-            {
+            let mate = timed && MATE - score.abs() <= depth;
+            let enough =
+                soft.is_some_and(|t| start.elapsed() >= t) || (timed && legal.len() == 1) || mate;
+            // While pondering, more time costs nothing, and even with one legal move it
+            // fills the table for the next one. Only a mate leaves nothing to find.
+            self.ready = enough;
+            if enough && (mate || !self.is_pondering()) {
                 break;
             }
         }
@@ -406,8 +446,21 @@ impl Searcher {
         );
     }
 
+    /// Whether the opponent has not moved yet. The clock starts when it has, and a search
+    /// that is `ready` by then has no time left.
+    fn is_pondering(&mut self) -> bool {
+        let Some(&hit) = self.pondering.as_ref().and_then(|hit| hit.get()) else {
+            return self.pondering.is_some();
+        };
+        self.pondering = None;
+        let hard = self.hard.map(|hard| ponder_deadline(self.start, hit, hard));
+        self.deadline = if self.ready { Some(hit) } else { hard };
+        false
+    }
+
     fn out_of_time(&mut self) -> bool {
         if !self.stopped && (self.nodes & 1023 == 0 || self.nodes >= self.node_limit) {
+            self.is_pondering();
             self.stopped = self.nodes >= self.node_limit
                 || self.stop.load(Ordering::Relaxed)
                 || self.deadline.is_some_and(|d| Instant::now() >= d);
@@ -1041,6 +1094,67 @@ mod tests {
         let board = "6k1/5ppp/8/8/8/8/8/R3K3 w - - 0 1".parse().unwrap();
         let (mv, score) = s.search(&board, &[], &limits).unwrap();
         assert_eq!((mv.to_string().as_str(), score), ("a1a8", MATE - 1));
+    }
+
+    #[test]
+    fn pondering_has_no_time_limit() {
+        // An ordinary position, and one with a single legal move.
+        for fen in ["4k3/8/8/3q4/8/8/8/3RK3 w - - 0 1", "k7/8/8/8/8/1b6/r7/K6R w - - 0 1"] {
+            let mut s = Searcher::new(16, Arc::default());
+            let limits = Limits {
+                clock: Some((Duration::from_millis(1), Duration::ZERO)),
+                nodes: Some(100_000),
+                ponderhit: Some(Arc::default()),
+                ..Default::default()
+            };
+            let board: Position = fen.parse().unwrap();
+            assert_eq!(board.legal_moves().len() == 1, fen.starts_with('k'));
+            s.search(&board, &[], &limits).unwrap();
+            assert!(s.ready && s.nodes >= 100_000, "{fen}: {}", s.nodes);
+        }
+    }
+
+    #[test]
+    fn the_clock_starts_at_ponderhit() {
+        let mut s = Searcher::new(1, Arc::default());
+        let (second, hard) = (Duration::from_secs(1), Duration::from_secs(3));
+        let hit = s.start + second;
+        for (ready, deadline) in [(false, s.start + hard), (true, hit)] {
+            let message = Arc::new(OnceLock::new());
+            (s.hard, s.deadline, s.ready) = (Some(hard), None, ready);
+            s.pondering = Some(message.clone());
+            assert!(s.is_pondering() && s.deadline.is_none());
+            message.set(hit).unwrap();
+            assert!(!s.is_pondering());
+            assert_eq!(s.deadline, Some(deadline));
+        }
+    }
+
+    #[test]
+    fn a_ponderhit_before_the_search_starts_counts() {
+        let mut s = Searcher::new(16, Arc::default());
+        let limits = Limits {
+            clock: Some((Duration::from_millis(100), Duration::ZERO)),
+            ponderhit: Some(Arc::new(Instant::now().into())),
+            ..Default::default()
+        };
+        // It would go on almost forever if the message was lost.
+        assert!(s.search(&Position::default(), &[], &limits).is_some());
+        assert!(s.deadline.is_some());
+    }
+
+    #[test]
+    fn expects_a_legal_reply() {
+        let mut s = Searcher::new(16, Arc::default());
+        let limits = Limits { depth: Some(6), ..Default::default() };
+        let mut board = Position::default();
+        let (mv, _) = s.search(&board, &[], &limits).unwrap();
+        board.play(mv);
+        assert!(board.is_legal(s.reply().unwrap()));
+        // Mate leaves no reply, and the one from the last search is forgotten.
+        let board = "6k1/5ppp/8/8/8/8/8/R3K3 w - - 0 1".parse().unwrap();
+        s.search(&board, &[], &limits).unwrap();
+        assert_eq!(s.reply(), None);
     }
 
     #[test]

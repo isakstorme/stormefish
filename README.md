@@ -91,6 +91,10 @@ Then add the installed file as a UCI engine in the chess program. Run the script
 again to update it. It builds in `target/install`, so a running Lichess bot keeps
 its engine. Infinite analysis works.
 
+Stormefish can ponder, which means that it thinks in the opponent's time. This is off by
+default. Most programs have a setting for it, and then set the UCI option `Ponder`
+themselves. The engine never ponders without being asked to.
+
 ## Opening book
 
 Stormefish has no opening book yet, and thinks about every move. It can search positions in

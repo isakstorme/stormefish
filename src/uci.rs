@@ -1,11 +1,15 @@
 //! UCI protocol: reads commands from standard input, keeps the position, and
 //! answers `go` from a book of searched positions or with a search on a separate thread.
+//!
+//! Pondering is searching in the opponent's time: `go ponder` comes with the position after
+//! the reply that the engine expects. Then `ponderhit` tells that it was played, and `stop`
+//! that another move was. The search has no time limit before that, and is not answered.
 
 use std::io::{self, BufRead};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::position::Position;
 use crate::search::Searcher;
@@ -21,10 +25,16 @@ struct Engine {
     searcher: Arc<Mutex<Searcher>>,
     stop: Arc<AtomicBool>,
     worker: Option<JoinHandle<()>>,
+    /// While the worker ponders: where to write when `ponderhit` came. Every search gets a
+    /// new one, so it does not matter whether the search has started or finished by then.
+    ponderhit: Option<Arc<OnceLock<Instant>>>,
+    /// The option `Ponder`: name the expected reply after `bestmove`.
+    ponder: bool,
     /// From the option `BookFile`, and not there by default.
     searched_book: Option<SearchedBook>,
-    /// Whether "out of book" has been printed this game.
-    left_book: bool,
+    /// Whether "out of book" has been printed this game. Shared with the worker, which
+    /// only prints it for a move that is played.
+    left_book: Arc<AtomicBool>,
     overhead: Duration,
     board: Position,
     game: Vec<u64>,
@@ -39,8 +49,10 @@ pub fn run() {
         searcher: Arc::new(Mutex::new(searcher)),
         stop,
         worker: None,
+        ponderhit: None,
+        ponder: false,
         searched_book: None,
-        left_book: false,
+        left_book: Arc::default(),
         overhead: Duration::from_millis(DEFAULT_OVERHEAD_MS),
         board: Position::default(),
         game: Vec::new(),
@@ -55,6 +67,7 @@ pub fn run() {
                 println!("id author isakstorme");
                 println!("option name Hash type spin default {DEFAULT_HASH_MB} min 1 max 4096");
                 println!("option name Threads type spin default 1 min 1 max {MAX_THREADS}");
+                println!("option name Ponder type check default false");
                 println!("option name BookFile type string default <empty>");
                 println!(
                     "option name Move Overhead type spin default {DEFAULT_OVERHEAD_MS} min 0 max 5000"
@@ -65,7 +78,7 @@ pub fn run() {
             Some(&"ucinewgame") => {
                 engine.halt();
                 engine.searcher.lock().unwrap().new_game();
-                engine.left_book = false;
+                engine.left_book.store(false, Ordering::Relaxed);
             }
             Some(&"setoption") => engine.set_option(&words),
             Some(&"position") => {
@@ -75,6 +88,11 @@ pub fn run() {
                 }
             }
             Some(&"go") => engine.go(&words[1..]),
+            Some(&"ponderhit") => {
+                if let Some(hit) = engine.ponderhit.take() {
+                    let _ = hit.set(Instant::now());
+                }
+            }
             Some(&"stop") => engine.halt(),
             Some(&"quit") => {
                 engine.halt();
@@ -83,7 +101,11 @@ pub fn run() {
             _ => {}
         }
     }
-    // Input closed: let a bounded search finish, so piping commands in works.
+    // Input closed: let a bounded search finish, so piping commands in works. Pondering
+    // would never end, since no `ponderhit` can come.
+    if engine.ponderhit.is_some() {
+        engine.halt();
+    }
     if let Some(worker) = engine.worker.take() {
         let _ = worker.join();
     }
@@ -91,7 +113,9 @@ pub fn run() {
 
 impl Engine {
     fn halt(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
+        // Release, so that a worker that sees this also sees an earlier `ponderhit`.
+        self.stop.store(true, Ordering::Release);
+        self.ponderhit = None;
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
@@ -114,6 +138,7 @@ impl Engine {
                     self.searcher.lock().unwrap().set_threads(n.clamp(1, MAX_THREADS));
                 }
             }
+            "ponder" => self.ponder = value.eq_ignore_ascii_case("true"),
             "bookfile" => self.load_book(&value),
             "move overhead" => {
                 if let Ok(ms) = value.parse::<u64>() {
@@ -172,6 +197,8 @@ impl Engine {
             Color::White => ("wtime", "winc"),
             Color::Black => ("btime", "binc"),
         };
+        self.ponderhit = words.contains(&"ponder").then(Arc::default);
+        let ponderhit = self.ponderhit.clone();
         let limits = Limits {
             depth: arg("depth").map(|d| d.clamp(1, 100) as i32),
             nodes: arg("nodes").map(|n| n.max(1) as u64),
@@ -179,42 +206,53 @@ impl Engine {
             clock: millis(time).map(|t| (t, millis(inc).unwrap_or_default())),
             moves_to_go: arg("movestogo").map(|n| n.max(1) as u32),
             overhead: self.overhead,
+            ponderhit: ponderhit.clone(),
         };
         let infinite = words.contains(&"infinite");
 
         // Use the book when playing, not when analysing to a fixed depth.
         let playing = (limits.clock.is_some() || limits.movetime.is_some()) && !infinite;
-        if let Some(book) = self.searched_book.as_ref().filter(|_| playing) {
-            if let Some((mv, score)) = book.pick(&self.board, &self.game) {
-                println!("info string book move, score {score}");
-                println!("bestmove {mv}");
-                return;
-            }
-        }
-        // Announce the first move after leaving the book, once per game.
-        let announce = self.searched_book.is_some() && playing && !self.left_book;
-        self.left_book |= announce;
+        let book = self.searched_book.as_ref().filter(|_| playing);
+        let booked = book.and_then(|book| book.pick(&self.board, &self.game));
+        let has_book = book.is_some();
 
         self.stop.store(false, Ordering::Relaxed);
         let (searcher, stop) = (self.searcher.clone(), self.stop.clone());
         let (board, game) = (self.board.clone(), self.game.clone());
+        let (left_book, name_reply) = (self.left_book.clone(), self.ponder);
         self.worker = Some(
             thread::Builder::new()
                 .stack_size(32 << 20)
                 .spawn(move || {
-                    let best = searcher.lock().unwrap().search(&board, &game, &limits);
-                    // UCI forbids answering an infinite search before `stop`.
-                    while infinite && !stop.load(Ordering::Relaxed) {
-                        thread::sleep(Duration::from_millis(5));
-                    }
-                    match best {
-                        Some((mv, _)) => {
-                            if announce {
-                                println!("info string out of book, played {mv}");
-                            }
-                            println!("bestmove {mv}");
+                    let (best, reply) = {
+                        let mut searcher = searcher.lock().unwrap();
+                        if let Some((mv, _)) = booked {
+                            (Some(mv), searcher.table_reply(&board, mv))
+                        } else {
+                            let best = searcher.search(&board, &game, &limits);
+                            (best.map(|(mv, _)| mv), searcher.reply())
                         }
-                        None => println!("bestmove 0000"),
+                    };
+                    // UCI forbids answering an infinite search before `stop`, and pondering
+                    // before `stop` or `ponderhit`, also when there is nothing left to do.
+                    let expected = || ponderhit.as_ref().is_none_or(|hit| hit.get().is_some());
+                    while !stop.load(Ordering::Acquire) && (infinite || !expected()) {
+                        thread::sleep(Duration::from_millis(1));
+                    }
+                    let Some(mv) = best else {
+                        println!("bestmove 0000");
+                        return;
+                    };
+                    if let Some((_, score)) = booked {
+                        println!("info string book move, score {score}");
+                    } else if has_book && expected() && !left_book.swap(true, Ordering::Relaxed) {
+                        // The first move after leaving the book, once per game. After a wrong
+                        // guess the move is not played, and the game may still be in the book.
+                        println!("info string out of book, played {mv}");
+                    }
+                    match reply.filter(|_| name_reply) {
+                        Some(reply) => println!("bestmove {mv} ponder {reply}"),
+                        None => println!("bestmove {mv}"),
                     }
                 })
                 .expect("failed to start search thread"),
