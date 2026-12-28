@@ -199,7 +199,11 @@ neural network (NNUE) in `src/network.bin`. It was trained on about 2 billion
 positions from games of Leela Chess Zero, to predict a mix of Leela's score (70%) and
 the result of the game (30%).
 
-- **Inputs:** 768, one for each piece, colour and square.
+- **Inputs:** 768, one for each piece, colour and square. A network can also have 768 for
+  each of 6 areas of the own king, or king buckets (`src/king_buckets.rs`), so that a piece
+  can count differently when the king is castled, in the middle or far forward. The board is
+  then mirrored if that king is on files e to h, which halves the number of areas. The present
+  networks have no king buckets (`BUCKETS` is 1).
 - **Hidden layer:** 1024 values (`HIDDEN`), each the sum of the weights of the pieces on the
   board. They exist twice, as seen by White and by Black.
 - **Output:** the hidden values are limited to 0 to 1 and squared (SCReLU), then
@@ -213,6 +217,11 @@ not computed again: the evaluator remembers them for each ply, compares the piec
 those of the parent position, and adds and subtracts the weights of what changed. On
 processors with AVX2, found when the program runs, it uses a version of the same code
 that handles 16 numbers at a time.
+
+When a king moves to another area, or over the middle of the board, all inputs of its side
+change. To save time, the evaluator also keeps the last hidden values for each side, area and
+mirroring, with their position, and updates those (known as "Finny tables"). It does the same
+when no position on the plies before is close. This takes about 50 kB for each thread.
 
 To use a network of another size, see [training/README.md](training/README.md#put-a-network-in-the-engine).
 
