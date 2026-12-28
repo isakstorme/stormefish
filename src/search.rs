@@ -78,10 +78,11 @@ impl Continuation {
 /// Correction history: how far the result of the search was from the static evaluation,
 /// on average. The network makes similar mistakes in positions with the same pawns, and in
 /// positions where White or Black has the same other pieces. So there are three tables,
-/// each by [side to move][hash]. The idea is described on
+/// each by [side to move][hash], and a fourth one by the last two moves. The idea is
+/// described on
 /// <https://www.chessprogramming.org/Static_Evaluation_Correction_History>; the numbers
 /// are our own.
-struct Corrections(Vec<[[i16; Corrections::SIZE]; 2]>);
+struct Corrections(Vec<[[i16; Corrections::SIZE]; 2]>, Continuation);
 
 impl Corrections {
     /// Entries for each side, a power of two. Two structures can share an entry, which is
@@ -94,10 +95,11 @@ impl Corrections {
     /// Limit of each average, in centipawns. Higher than that of the correction, so that
     /// one table can say more when the others know little.
     const AVERAGE_MAX: i32 = 100;
+    /// Tables by hash. Every table counts for one part in this many, also the fourth.
     const TABLES: usize = 3;
 
     fn new() -> Self {
-        Self(vec![[[0; Self::SIZE]; 2]; Self::TABLES])
+        Self(vec![[[0; Self::SIZE]; 2]; Self::TABLES], Continuation::new())
     }
 
     /// The side to move, and the place in each table.
@@ -107,28 +109,40 @@ impl Corrections {
         (board.side_to_move() as usize, hashes.map(|hash| hash as usize % Self::SIZE))
     }
 
-    /// What to add to the static evaluation, in centipawns: the mean of the tables.
-    fn get(&self, board: &Position) -> i32 {
+    /// What to add to the static evaluation, in centipawns: the mean of the tables by hash,
+    /// and as much of the one by the last two moves, `earlier`, if there were two.
+    fn get(&self, board: &Position, earlier: [Played; 2]) -> i32 {
         let (side, places) = Self::index(board);
-        let sum: i32 = self.0.iter().zip(places).map(|(table, i)| table[side][i] as i32).sum();
+        let mut sum: i32 = self.0.iter().zip(places).map(|(table, i)| table[side][i] as i32).sum();
+        if let [Some(last), Some((piece, to))] = earlier {
+            let i = Continuation::index(board.side_to_move(), last);
+            sum += self.1.0[i][piece as usize][to.index()] as i32;
+        }
         (sum / (Self::TABLES as i32 * Self::UNIT)).clamp(-CORRECTION_MAX, CORRECTION_MAX)
     }
 
     /// Moves the averages towards `difference`, the result of a search minus the evaluation
     /// without correction. A deeper search counts more. The difference is limited, so one
     /// large surprise cannot decide an average, and the averages have the same limit.
-    fn learn(&mut self, board: &Position, difference: i32, depth: i32) {
+    fn learn(&mut self, board: &Position, earlier: [Played; 2], difference: i32, depth: i32) {
         let (side, places) = Self::index(board);
         let new = difference.clamp(-Self::AVERAGE_MAX, Self::AVERAGE_MAX) * Self::UNIT;
         let weight = (depth + 1).clamp(1, 16);
-        for (table, i) in self.0.iter_mut().zip(places) {
-            let average = &mut table[side][i];
+        let update = |average: &mut i16| {
             *average += ((new - *average as i32) * weight / Self::FULL_WEIGHT) as i16;
+        };
+        for (table, i) in self.0.iter_mut().zip(places) {
+            update(&mut table[side][i]);
+        }
+        if let [Some(last), Some((piece, to))] = earlier {
+            let i = Continuation::index(board.side_to_move(), last);
+            update(&mut self.1.0[i][piece as usize][to.index()]);
         }
     }
 
     fn clear(&mut self) {
         self.0.iter_mut().flatten().for_each(|side| side.fill(0));
+        self.1.values().for_each(|average| *average = 0);
     }
 }
 
@@ -525,7 +539,7 @@ impl Searcher {
         let us = board.side_to_move();
         let raw_eval = self.evaluator.evaluate(board, ply);
         // In check, the evaluation is not used.
-        let eval = if in_check { raw_eval } else { raw_eval + self.corrections.get(board) };
+        let eval = if in_check { raw_eval } else { raw_eval + self.corrections.get(board, self.earlier(ply)) };
         if !in_check {
             self.evals[ply] = Some(eval);
         }
@@ -713,7 +727,7 @@ impl Searcher {
         if !in_check && quiet && all_moves && corrects(best, bound, eval) {
             // Compared with the evaluation without correction: otherwise the average would
             // go back to zero as soon as the correction is right.
-            self.corrections.learn(board, best - raw_eval, depth);
+            self.corrections.learn(board, self.earlier(ply), best - raw_eval, depth);
         }
 
         self.tt.store(key, Entry {
@@ -763,7 +777,8 @@ impl Searcher {
                 return ply as i32 - MATE;
             }
         } else {
-            best = self.evaluator.evaluate(board, ply) + self.corrections.get(board);
+            best = self.evaluator.evaluate(board, ply)
+                + self.corrections.get(board, self.earlier(ply));
             if best >= beta {
                 return best;
             }
@@ -1174,29 +1189,29 @@ mod tests {
             let (side, places) = Corrections::index(&board);
             [0, 1, 2].map(|table| c.0[table][side][places[table]])
         };
-        assert_eq!(c.get(&board), 0);
+        assert_eq!(c.get(&board, [None; 2]), 0);
         // Towards the difference in every table, and faster after a deeper search.
-        c.learn(&board, 40, 3);
+        c.learn(&board, [None; 2], 40, 3);
         let shallow = entries(&c);
         c.clear();
-        c.learn(&board, 40, 10);
+        c.learn(&board, [None; 2], 40, 10);
         assert!(entries(&c).iter().zip(shallow).all(|(&deep, shallow)| deep > shallow && shallow > 0));
         for _ in 0..1000 {
-            c.learn(&board, 40, 10);
+            c.learn(&board, [None; 2], 40, 10);
         }
         let near_40 = |c: &Corrections| entries(c).iter().all(|e| (39 * 256..=40 * 256).contains(e));
         assert!(near_40(&c), "{:?}", entries(&c));
-        assert!((39..=40).contains(&c.get(&board)), "{}", c.get(&board));
+        assert!((39..=40).contains(&c.get(&board, [None; 2])), "{}", c.get(&board, [None; 2]));
         // One large surprise, even from the deepest search, moves the averages by at most a
         // quarter of the way to their limit, here from 40 to 5. Many reach the limit.
-        c.learn(&board, -20_000, 100);
-        assert!((4..=5).contains(&c.get(&board)), "{}", c.get(&board));
+        c.learn(&board, [None; 2], -20_000, 100);
+        assert!((4..=5).contains(&c.get(&board, [None; 2])), "{}", c.get(&board, [None; 2]));
         for sign in [-1, 1] {
             for _ in 0..1000 {
-                c.learn(&board, sign * 20_000, 100);
+                c.learn(&board, [None; 2], sign * 20_000, 100);
             }
             assert!(entries(&c).iter().all(|&e| e as i32 * sign > 99 * Corrections::UNIT));
-            assert_eq!(c.get(&board), sign * CORRECTION_MAX);
+            assert_eq!(c.get(&board, [None; 2]), sign * CORRECTION_MAX);
         }
     }
 
@@ -1205,14 +1220,14 @@ mod tests {
         let mut c = Corrections::new();
         let board = Position::default();
         for _ in 0..1000 {
-            c.learn(&board, 60, 10);
+            c.learn(&board, [None; 2], 60, 10);
         }
         // What the position after these moves gets: about 20 for each table that it shares.
         let shared = |moves: &str| {
             let mut other = board.clone();
             moves.split(' ').for_each(|mv| other.play(mv.parse().unwrap()));
-            let tables = (c.get(&other) + 1) / 20;
-            assert!((0..=1).contains(&(tables * 20 - c.get(&other))), "{moves} {}", c.get(&other));
+            let tables = (c.get(&other, [None; 2]) + 1) / 20;
+            assert!((0..=1).contains(&(tables * 20 - c.get(&other, [None; 2]))), "{moves} {}", c.get(&other, [None; 2]));
             tables
         };
         assert_eq!(shared("g1f3 g8f6 f3g1 f6g8"), 3);
@@ -1228,6 +1243,47 @@ mod tests {
     }
 
     #[test]
+    fn corrections_know_the_last_two_moves() {
+        let mut c = Corrections::new();
+        let board = Position::default();
+        let at = |piece, square: &str| Some((piece, square.parse().unwrap()));
+        let earlier = [at(Piece::Pawn, "e5"), at(Piece::Knight, "f3")];
+        for _ in 0..1000 {
+            c.learn(&board, earlier, 30, 10);
+        }
+        // Three averages of almost 30, and a fourth only after both moves.
+        assert!((38..=40).contains(&c.get(&board, earlier)), "{}", c.get(&board, earlier));
+        for other in [
+            [None; 2],
+            [earlier[0], None],
+            [None, earlier[1]],
+            [earlier[1], earlier[0]],
+            [earlier[0], at(Piece::Knight, "c3")],
+        ] {
+            assert!((28..=30).contains(&c.get(&board, other)), "{other:?}");
+        }
+        // The other side to move shares nothing.
+        assert_eq!(c.get(&board.null_move().unwrap(), earlier), 0);
+        c.clear();
+        assert_eq!(c.get(&board, earlier), 0);
+    }
+
+    #[test]
+    fn searches_learn_after_the_last_two_moves() {
+        let board: Position = "4k3/pppp4/8/8/8/8/PPPP4/4K3 w - - 0 1".parse().unwrap();
+        let at = |piece, square: &str| Some((piece, square.parse().unwrap()));
+        let (own, last) = (at(Piece::King, "e1"), at(Piece::King, "e8"));
+        for null in [false, true] {
+            let mut s = at_depth(1);
+            s.played[..2].copy_from_slice(&[own, if null { None } else { last }]);
+            s.pvs(&board, 1, -INF, INF, 2, true);
+            assert!(has_corrections(&s));
+            let learned = s.corrections.1.values().filter(|c| **c != 0).count();
+            assert_eq!(learned, !null as usize);
+        }
+    }
+
+    #[test]
     fn only_results_that_contradict_the_evaluation_correct_it() {
         assert!(corrects(50, Bound::Lower, 20) && !corrects(10, Bound::Lower, 20));
         assert!(corrects(10, Bound::Upper, 20) && !corrects(50, Bound::Upper, 20));
@@ -1240,6 +1296,7 @@ mod tests {
     /// Whether anything was learned.
     fn has_corrections(s: &Searcher) -> bool {
         s.corrections.0.iter().flatten().flatten().any(|&c| c != 0)
+            || s.corrections.1.0.iter().flatten().flatten().any(|&c| c != 0)
     }
 
     #[test]
@@ -1250,7 +1307,7 @@ mod tests {
         let board = Position::default();
         s.search(&board, &[], &limits).unwrap();
         assert!(has_corrections(&s));
-        s.helpers[0].corrections.learn(&board, 50, 10);
+        s.helpers[0].corrections.learn(&board, [None; 2], 50, 10);
         s.new_game();
         assert!(!has_corrections(&s) && !has_corrections(&s.helpers[0]));
         // A search of depth 1 without one of the root moves learns nothing.
@@ -1275,7 +1332,7 @@ mod tests {
 
             let mut want = Corrections::new();
             want.0.iter_mut().flatten().for_each(|side| side.fill(filled));
-            want.learn(&board, score - raw, 1);
+            want.learn(&board, [None; 2], score - raw, 1);
             let (side, places) = Corrections::index(&board);
             for (table, i) in places.into_iter().enumerate() {
                 assert_ne!(want.0[table][side][i], filled);
