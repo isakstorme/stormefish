@@ -43,6 +43,22 @@ impl Engine {
         }
     }
 
+    /// Everything the engine has printed since the last call. An answer to `isready` comes
+    /// after all that.
+    fn printed(&mut self) -> Vec<String> {
+        self.send("isready");
+        let mut lines = self.until("readyok");
+        lines.pop();
+        lines
+    }
+
+    /// Gives a wrong answer some time to come, and checks that there is none.
+    fn stays_silent(&mut self, why: &str) {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let lines = self.printed();
+        assert_eq!(answers(&lines), 0, "{why}: {lines:?}");
+    }
+
     /// Runs `go` and returns the engine's output, ending with the bestmove line.
     fn go(&mut self, position: &str, go: &str) -> Vec<String> {
         self.send(&format!("position {position}"));
@@ -58,6 +74,10 @@ impl Drop for Engine {
     }
 }
 
+fn answers(lines: &[String]) -> usize {
+    lines.iter().filter(|l| l.starts_with("bestmove")).count()
+}
+
 fn best_move(lines: &[String]) -> &str {
     lines.last().unwrap().split_whitespace().nth(1).unwrap()
 }
@@ -68,7 +88,7 @@ fn handshake_lists_options() {
     engine.send("uci");
     let lines = engine.until("uciok");
     assert!(lines.iter().any(|l| l.starts_with("id name Stormefish")));
-    for option in ["Hash", "BookFile", "Move Overhead"] {
+    for option in ["Hash", "Ponder", "BookFile", "Move Overhead"] {
         assert!(lines.iter().any(|l| l.starts_with(&format!("option name {option} "))), "{option}");
     }
     engine.send("isready");
@@ -142,6 +162,136 @@ fn stop_ends_an_infinite_search() {
     engine.send("stop");
     let lines = engine.until("bestmove");
     assert_ne!(best_move(&lines), "0000");
+}
+
+#[test]
+fn names_the_expected_reply_only_when_asked() {
+    let mut engine = Engine::start();
+    let lines = engine.go("startpos", "depth 6");
+    assert_eq!(lines.last().unwrap().split_whitespace().count(), 2, "{lines:?}");
+
+    engine.send("setoption name Ponder value true");
+    let mut board = Board::default();
+    let mut moves = String::new();
+    for _ in 0..6 {
+        let lines = engine.go(&format!("startpos moves{moves}"), "depth 6");
+        let words: Vec<&str> = lines.last().unwrap().split_whitespace().collect();
+        assert_eq!((words.len(), words[2]), (4, "ponder"), "{words:?}");
+        for text in [words[1], words[3]] {
+            let mv = parse_uci_move(&board, text).unwrap();
+            assert!(board.is_legal(mv), "illegal move {text} in {board}");
+            board.play(mv);
+            moves += &format!(" {text}");
+        }
+    }
+    // There is no reply to mate.
+    let lines = engine.go("fen 6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", "depth 4");
+    assert_eq!(lines.last().unwrap(), "bestmove a1a8");
+}
+
+#[test]
+fn pondering_waits_for_the_opponent() {
+    let mut engine = Engine::start();
+    let clock = "wtime 100 btime 100";
+    for (position, limit, why) in [
+        ("startpos", clock, "out of time"),
+        ("startpos", "movetime 1", "out of time for the move"),
+        ("startpos", "depth 2", "at the last depth"),
+        ("startpos", "nodes 100", "at the last node"),
+        ("fen 6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", clock, "mate"),
+        ("fen k7/8/8/8/8/1b6/r7/K6R w - - 0 1", clock, "only one move"),
+        ("startpos moves f2f3 e7e5 g2g4 d8h4", clock, "no move"),
+    ] {
+        for end in ["ponderhit", "stop"] {
+            engine.send(&format!("position {position}"));
+            engine.send(&format!("go ponder {limit}"));
+            engine.stays_silent(why);
+            engine.send(end);
+            engine.until("bestmove");
+            // It has answered, so later messages mean nothing.
+            engine.send("ponderhit");
+            engine.send("stop");
+            assert_eq!(answers(&engine.printed()), 0, "{why}, {end}");
+        }
+    }
+    // The next search does not think that its move was played already.
+    engine.send("position startpos");
+    engine.send(&format!("go ponder {clock}"));
+    engine.stays_silent("an old ponderhit");
+}
+
+#[test]
+fn no_message_is_lost_while_pondering() {
+    // Commands right after each other, with one or more threads: before the search has
+    // started, while it runs, and when it has finished.
+    let mut engine = Engine::start();
+    for threads in [1, 3] {
+        engine.send(&format!("setoption name Threads value {threads}"));
+        for round in 0..24 {
+            let limit = ["movetime 1", "depth 1", "wtime 20 btime 20", "wtime 2000 btime 2000"][round % 4];
+            for end in [
+                "ponderhit",
+                "stop",
+                "ponderhit\nstop",
+                "stop\nponderhit",
+                "ponderhit\nponderhit",
+                "position startpos",
+                "ucinewgame",
+                "setoption name Hash value 1",
+            ] {
+                engine.send(&format!("position startpos moves e2e4\ngo ponder {limit}"));
+                if round % 2 == 1 {
+                    std::thread::sleep(std::time::Duration::from_micros(round as u64 * 50));
+                }
+                engine.send(end);
+                engine.until("bestmove");
+                assert_eq!(answers(&engine.printed()), 0, "{limit}, {end}");
+            }
+            // A new search ends the old one: both are answered.
+            engine.send("go ponder wtime 9999 btime 9999\ngo movetime 1");
+            engine.until("bestmove");
+            engine.until("bestmove");
+        }
+    }
+}
+
+#[test]
+fn pondering_ends_with_the_program() {
+    for end in ["quit\n", ""] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_stormefish"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // The input is closed after this.
+        let commands = format!("position startpos\ngo ponder wtime 9999 btime 9999\n{end}");
+        child.stdin.take().unwrap().write_all(commands.as_bytes()).unwrap();
+        assert!(child.wait_with_output().unwrap().status.success());
+    }
+}
+
+#[test]
+fn pondering_with_a_book() {
+    let path = std::env::temp_dir().join(format!("stormefish-ponder-{}", std::process::id()));
+    let start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -";
+    std::fs::write(&path, format!("# Stormefish searched book, version 1\n{start}\th2h4:12\n")).unwrap();
+    let mut engine = Engine::start();
+    engine.send(&format!("setoption name BookFile value {}", path.display()));
+    engine.until("info string BookFile");
+    std::fs::remove_file(&path).unwrap();
+
+    let clock = "wtime 100 btime 100";
+    engine.send(&format!("position startpos\ngo ponder {clock}"));
+    engine.stays_silent("a book move");
+    engine.send("ponderhit");
+    assert_eq!(engine.until("bestmove"), ["info string book move, score 12", "bestmove h2h4"]);
+
+    // The game only leaves the book when the guess was right, and says so once.
+    let left = |lines: &[String]| lines.iter().any(|l| l.contains("out of book"));
+    for (end, message) in [("stop", false), ("ponderhit", true), ("ponderhit", false)] {
+        engine.send(&format!("position startpos moves h2h4 e7e5\ngo ponder {clock}\n{end}"));
+        assert_eq!(left(&engine.until("bestmove")), message, "{end}");
+    }
 }
 
 #[test]
