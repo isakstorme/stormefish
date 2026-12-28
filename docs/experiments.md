@@ -63,6 +63,7 @@ Largest possible gain first:
 | 2026-12-28 | The same with v4.2's `own-games` network on both sides, to compare the search (`own-search-check`) | +10 to +30 | **+26 (+18 to +35)**, 2,016 games, no losses on time | The code changes help this build too |
 | 2026-12-28 | The input weights depend on the own king's area: 6 areas, mirrored (`leela-kings`), otherwise as `leela-r10-b8`, against that network | +10 to +40 | Code merged (`king-buckets`, same nodes). About 10% slower with 6 areas. Training | |
 | 2026-12-28 | Use the time that pondering saves: a soft limit 1.5 times as long when `Ponder` is on (`ponder-time`). In 18 games of the bot with an increment, 67% of its clock was left at the end, against 31% without pondering. Both sides ponder, at 5+0.05, without a quick test since this is time management | 0 to +15 | **+1 (-4 to +7)**, 3,024 games, undecided (LLR -0.68), no losses on time | Not merged: undecided is not a win, and long games without increment would get short of time earlier. The unused clock costs little strength |
+| 2026-12-28 | `own-games`: new networks with 8 trained outputs, from 108 million own positions (seeds 2 to 7; 6 and 7 were played by the network with 256 hidden values). 256 hidden values with 30% and with 10% weight on the result, and 512 with 30%. The best one against the present network | +15 to +45 | Training | |
 
 ## Merged without a match
 
