@@ -170,6 +170,11 @@ Edit `lichess/config.yml` to change which challenges it accepts, or how many pro
 threads (`Threads`) and how much memory (`Hash`, in MB) the engine uses. Then restart the
 bot. Nothing needs to be built for this.
 
+The bot also thinks while its opponent does (pondering), so the engine works during the whole
+game, which costs heat and battery. To turn it off, set `ponder: false` under `engine:` in the
+same file. lichess-bot sets the engine's option `Ponder` from this, so do not add it under
+`uci_options:`.
+
 With 7 or fewer pieces on the board, the bot plays the move from Lichess's online
 endgame tablebase instead of searching, however little time is left. If the tablebase does
 not answer, the engine moves. This is set under `online_moves:` in `lichess/config.yml`.
