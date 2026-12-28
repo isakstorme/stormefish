@@ -526,10 +526,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn openings_file_is_valid() {
-        let text = include_str!("../openings/lichess.txt");
-        let openings = read_openings(text).unwrap();
-        assert_eq!(openings.len(), 4000);
+    fn openings_files_are_valid() {
+        for text in [include_str!("../openings/lichess.txt"), include_str!("../openings/unbalanced.txt")] {
+            assert_eq!(read_openings(text).unwrap().len(), 4000);
+        }
         assert!(read_openings("e2e4 e2e4").is_err());
         assert!(read_openings("# nothing").is_err());
     }

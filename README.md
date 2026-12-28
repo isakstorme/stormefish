@@ -330,7 +330,9 @@ test for that. With 8 games at a time, 400 games take about 5 minutes.
 
 Games start from the 4,000 openings in `openings/lichess.txt`, each played with both
 colours. They come from games of strong Lichess players and are balanced according
-to Stockfish; `examples/openings.rs` made the file.
+to Stockfish; `examples/openings.rs` made the file. In `openings/unbalanced.txt`, made the
+same way, one side is 0.8 to 1.2 pawns better, for fewer draws. `scripts/cloud_test.sh
+--openings unbalanced` uses it. Elo differences from the two files cannot be compared.
 
 Games use a `5+0.05` clock unless you give `--time`. A fixed time per move is fine
 for changes to speed, search or evaluation, but says nothing about time management.
