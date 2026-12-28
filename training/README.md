@@ -139,8 +139,7 @@ release (not legal advice):
 A larger network makes the engine slower, so a lower error does not mean that it plays
 better. On a laptop, compared with 128, the engine searched about 2 to 6% fewer positions
 per second with 256, and about 20% fewer with 512. 1024 costs up to another 20%. With 6 king
-buckets, 1024 searched about 10% fewer positions per second than without, measured with the
-weights of the present network copied for each area.
+buckets, 1024 searched about 13% fewer positions per second than without.
 
 ## The network
 
@@ -199,8 +198,8 @@ Every network that was tried. The files are in the `networks` release on GitHub.
 | leela-result10-512 | 2026-12-28 | The same as leela-512 | 512 hidden neurons, 10% result, 120 superbatches, 93 minutes. Scores 2% larger than those of leela-long-512 | 0.01914 / 0.01959, measured with 30% result like the others | +5 Elo at 5+0.05 against leela-long-512 |
 | leela-1024 | 2026-12-28 | The same as leela-512 | 1024 hidden neurons, 30% result, 120 superbatches, 2 hours. Scores 5% larger than those of leela-long-512, so its scale is 180 | 0.01797 / 0.01849 | +42 Elo at 5+0.05 against leela-long-512. In v4.3 |
 | leela-buckets-512 | 2026-12-28 | The same as leela-512 | 512 hidden neurons, 8 outputs chosen by the number of pieces, 30% result, 120 superbatches. Scores as large as those of leela-long-512 | 0.01890 / 0.01939 | +25 Elo at 50 ms per move against leela-long-512 |
-| leela-r10-b8-1024 | 2026-12-28 | The same as leela-512 | `HIDDEN=1024 RESULT_SHARE=0.1`, 8 outputs, 10% result, 120 superbatches, 2 hours. Scores as large as those of leela-1024 | 0.01774 / 0.01823, measured with 30% result like the others | +16 Elo at 5+0.05 against leela-1024. In the engine |
-| leela-kings-1024 | 2026-12-28 | The same as leela-512 | `KING_BUCKETS=yes HIDDEN=1024 RESULT_SHARE=0.1`, 8 outputs, 120 superbatches, 3 hours. Scores as large as those of leela-r10-b8-1024 | 0.01668 / 0.01736, measured with 30% result | +34 Elo at 50 ms per move against leela-r10-b8-1024 |
+| leela-r10-b8-1024 | 2026-12-28 | The same as leela-512 | `HIDDEN=1024 RESULT_SHARE=0.1`, 8 outputs, 10% result, 120 superbatches, 2 hours. Scores as large as those of leela-1024 | 0.01774 / 0.01823, measured with 30% result like the others | +16 Elo at 5+0.05 against leela-1024 |
+| leela-kings-1024 | 2026-12-28 | The same as leela-512 | `KING_BUCKETS=yes HIDDEN=1024 RESULT_SHARE=0.1`, 8 outputs, 120 superbatches, 3 hours. Scores as large as those of leela-r10-b8-1024 in the bot's games, 8% larger in games at 1,000 nodes per move | 0.01668 / 0.01736, measured with 30% result | +36 Elo at 5+0.05 against leela-r10-b8-1024. In the engine |
 | second-128 | 2026-12-28 | Own games, seeds 2 to 5, about 72 million positions. 2 and 3 as for `first`, 4 and 5 played by v4 (its network is `first`) | 128 hidden neurons, 30% result, 30 superbatches | 0.00945 / 0.00976 (other positions than for `first`) | Not played |
 | second-256 | 2026-12-28 | The same as second-128 | 256 hidden neurons, otherwise the same | 0.00904 / 0.00964, the lowest of the three | +110 Elo at 5+0.05 against `first`. In the `own-games` build |
 | second-512 | 2026-12-28 | The same as second-128 | 512 hidden neurons, otherwise the same | 0.00859 / 0.00970: it still remembers its positions | Not played |
