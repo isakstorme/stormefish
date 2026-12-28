@@ -46,6 +46,9 @@ Largest possible gain first:
 | 2026-12-28 | `release-v4.2` against `v4.1` at **20+0.2**, for the release: the network trained on Leela's games, correction history and singular extensions | +180 to +270 | **+252 (+234 to +272)**, 1,008 games, won (LLR 32.94), no losses on time. Rated 3512 ± 14 (v4.1: 3339 ± 21) | Release |
 | 2026-12-28 | `own-games` networks with 128, 256 and 512 hidden values, trained on all own positions (seeds 2 to 5, about 72 million; 4 and 5 were played by v4), against the present `own-games` network | +10 to +50 for the best | Error 0.00976, 0.00964 and 0.00970. Quick test of 256 running (`own-games-256`) | |
 | 2026-12-28 | Plan for 22 more moves instead of 30, to use more of the clock (`use-more-time`); no quick test, which cannot measure it | 0 to +10 | Full test running, at most 12,000 games | |
+| 2026-12-28 | `leela-long` with 10% instead of 30% weight on the game's result (`leela-result10`), against `leela-long` | -5 to +15 | Training | |
+| 2026-12-28 | `leela-long` with 1024 instead of 512 hidden values, against `leela-long`: more accurate, but slower | -10 to +30 | Training | |
+| 2026-12-28 | 8 outputs chosen by the number of pieces (`output-buckets`), with new networks for both builds | +5 to +25 | Being written | |
 
 ## Merged without a match
 
