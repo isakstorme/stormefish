@@ -114,6 +114,8 @@ quiescence.
 
 - There are three tables: by the pawns of both sides, by White's other pieces and by
   Black's, each on its own for either side to move. The mean of the three averages is added.
+- A fourth table, by the last two moves (the piece and where it went), adds a third of
+  its average. After a null move there are not two moves, so it is not used.
 - A new result counts for (depth + 1)/64 of the averages, and at most 16/64.
 - Each average is at most 100 centipawns, and the correction at most 64, so it can never look like a mate score.
 - It learns only when the result says something about the evaluation of a quiet position:
