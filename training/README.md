@@ -163,8 +163,8 @@ Every network that was tried. The files are in the `networks` release on GitHub.
 | olddata-256 | 2026-12-27 | The same as first | 256 hidden neurons, otherwise the same (`3265d56`), 6 minutes | 0.00799 / 0.00892 | Not played: no better than 128 on other games, so it needs more positions |
 | olddata-512 | 2026-12-27 | The same as first | 512 hidden neurons, otherwise the same (`3265d56`), 12 minutes | 0.00741 / 0.00922 | Not played: worse than 128 on other games, it remembers its positions |
 | leela-256 | 2026-12-28 | Leela, about 2 billion positions | 256 hidden neurons, 30% result, 30 superbatches (`6486aef`), 23 minutes with the download | 0.02070 / 0.02118 on Leela's positions (the network `first`: about 0.0335) | +175 Elo at 50 ms per move against the network before (`first`). Not used |
-| leela-512 | 2026-12-28 | Leela, about 2 billion positions | 512 hidden neurons, otherwise the same, 25 minutes | 0.01947 / 0.01994 | +226 Elo at 5+0.05 against `first`, and +35 against leela-256. In the engine |
-| leela-long-512 | 2026-12-28 | The same as leela-512 | 512 hidden neurons, 30% result, 120 superbatches, 90 minutes | 0.01911 / 0.01958 on Leela's positions | Not played yet |
+| leela-512 | 2026-12-28 | Leela, about 2 billion positions | 512 hidden neurons, otherwise the same, 25 minutes | 0.01947 / 0.01994 | +226 Elo at 5+0.05 against `first`, and +35 against leela-256. In v4.2 |
+| leela-long-512 | 2026-12-28 | The same as leela-512 | 512 hidden neurons, 30% result, 120 superbatches, 90 minutes | 0.01911 / 0.01958 on Leela's positions | +31 Elo at 5+0.05 against leela-512. In the engine |
 | second-128 | 2026-12-28 | Own games, seeds 2 to 5, about 72 million positions | 128 hidden neurons, 30% result, 30 superbatches | 0.00945 / 0.00976 (other positions than for `first`) | Not played |
 | second-256 | 2026-12-28 | The same as second-128 | 256 hidden neurons, otherwise the same | 0.00904 / 0.00964, the lowest of the three | Not played yet |
 | second-512 | 2026-12-28 | The same as second-128 | 512 hidden neurons, otherwise the same | 0.00859 / 0.00970: it still remembers its positions | Not played |
