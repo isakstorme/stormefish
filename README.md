@@ -169,6 +169,9 @@ Once it is set up, run this from the `stormefish` directory:
 scripts/run_bot.sh
 ```
 
+This first builds the engine from the files in the folder, if they have changed, so the bot
+plays that version. An update only counts after a restart.
+
 The bot is online while that terminal is open and the computer is awake and
 connected. The computer does not go to sleep by itself while the bot runs, also not on
 battery, but closing the lid still does it. Press Ctrl-C to stop it after the current game, or twice to stop it
@@ -176,8 +179,9 @@ now. Starting the bot while it is already running stops the running copy first,
 after its current game: two copies on one account keep disconnecting each other. To use a different token, delete
 `lichess.token` and start it again.
 
-Edit `lichess/config.yml` to change which challenges it accepts, then restart the
-bot.
+Edit `lichess/config.yml` to change which challenges it accepts, or how many processor
+threads (`Threads`) and how much memory (`Hash`, in MB) the engine uses. Then restart the
+bot. Nothing needs to be built for this.
 
 With 7 or fewer pieces on the board, the bot plays the move from Lichess's online
 endgame tablebase instead of searching, as long as it has at least 10 seconds
