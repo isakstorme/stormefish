@@ -160,6 +160,8 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       Done on 2026-12-28. Rule: both networks have the same structure, and only their
       size and scale differ. If the structure changes, train both again. If that would
       need two versions of the code, ask the user about removing `own-games`.
+      The largest possible hidden value is now 97% of what an i16 holds, so a later
+      network can fail the test `numbers_stay_in_range`. Then limit the weights in training.
 
       After that, larger inputs, each tested on its own:
       - *King position:* the network now sees a piece on a square the same way wherever
