@@ -163,7 +163,9 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       `own-games` that also sets the size and scale, and let the tests cover both.
       Done on 2026-12-28. Rule: both networks have the same structure, and only their
       size and scale differ. If the structure changes, train both again. If that would
-      need two versions of the code, ask the user about removing `own-games`.
+      need two versions of the code, move `own-games` to a branch of its own, and merge
+      the search changes into it now and then. Ask the user first: they want to keep
+      maintaining it (2026-12-28), and maybe later in its own repository.
       The largest possible hidden value is now 97% of what an i16 holds, so a later
       network can fail the test `numbers_stay_in_range`. Then limit the weights in training.
 
