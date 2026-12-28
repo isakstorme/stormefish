@@ -512,10 +512,12 @@ impl Searcher {
         }
 
         let us = board.side_to_move();
-        let raw_eval = self.evaluator.evaluate(board, ply);
-        // In check, the evaluation is not used.
-        let eval = if in_check { raw_eval } else { raw_eval + self.corrections.get(board) };
+        // In check, the evaluation is not used. Leaving it out also saves the update of the
+        // network's hidden values.
+        let (mut raw_eval, mut eval) = (0, 0);
         if !in_check {
+            raw_eval = self.evaluator.evaluate(board, ply);
+            eval = raw_eval + self.corrections.get(board);
             self.evals[ply] = Some(eval);
         }
         let improving = is_improving(&self.evals, ply);
