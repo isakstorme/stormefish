@@ -53,7 +53,7 @@ lichess-bot/venv/bin/python -m pip install --quiet --disable-pip-version-check \
 echo
 echo "Setup finished."
 if [[ ! -s lichess.token ]]; then
-    echo "Next, start the bot for the first time with: scripts/run_bot.sh -u"
+    echo "Next, on your own computer, start the bot for the first time with: scripts/run_bot.sh -u"
     echo "This turns your Lichess account into a bot account, which cannot be undone."
 else
     echo "Start the bot with: scripts/run_bot.sh"

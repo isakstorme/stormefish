@@ -158,11 +158,12 @@ Prepares a fresh clone for Lichess: checks the required tools, builds the engine
 and installs a fixed, tested version of lichess-bot. It does not need a token and
 is safe to run again.
 
-### `scripts/setup_server.sh`
+### `scripts/run_server.sh`
 
-Prepares an Ubuntu server to run the bot day and night: installs what is missing, runs
-`setup.sh`, and installs `lichess/stormefish.service` for systemd. It does not start the bot
-or need a token.
+Runs the bot on a server over SSH, and remembers its address in `server.conf`, which git
+ignores. The first time it copies the project there and runs `scripts/setup_server.sh`, which
+installs what is missing. systemd runs the bot there, with `lichess/stormefish.service`.
+`scripts/run_server_matchmaking.sh` does the same, and also challenges other bots.
 
 ### `scripts/run_bot.sh`
 
@@ -186,7 +187,7 @@ then waits for the current game.
 | --- | --- |
 | `openings/lichess.txt` | 4,000 realistic openings for test matches, as UCI moves. Made by `examples/openings.rs`. |
 | `lichess/config.yml` | Bot settings: engine options, accepted challenges, time controls and greetings. |
-| `lichess/stormefish.service` | Runs the bot on a server, with matchmaking. Installed by `scripts/setup_server.sh`. |
+| `lichess/stormefish.service` | Runs the bot on a server. Installed by `scripts/run_server.sh`. |
 | `Cargo.toml` | Package details, the single dependency (cozy-chess, only for tests) and release optimisations (link-time optimisation, one codegen unit). |
 | `Cargo.lock` | Exact dependency versions. |
 | `.gitignore` | Keeps build output, downloaded games, tokens and the `lichess-bot/` checkout out of git. |
