@@ -53,6 +53,9 @@ Largest possible gain first:
 | 2026-12-28 | Correction history also by the pieces other than pawns of each side, and learning faster (`correction-history-2`, first commit) | +3 to +12 | Quick test: +10 (-3 to +23), 1,008 games. **Full test: +9 (+3 to +14)**, 4,032 games, won (LLR 4.30) | Merged. A table by only the last move was dropped before a match: it made balanced positions worse |
 | 2026-12-28 | Correction history also by the last two moves (`correction-history-2`, second commit), against the first commit | -3 to +6 | Quick test: -14 (-27 to -1), 1,008 games | Dropped. It made the evaluation slightly more accurate, but cost 2.6% more instructions and needed 13% more nodes in the bench |
 | 2026-12-28 | The search changes with the `own-games` network: 5d443c7 against 2e256f9, so mainly the better correction history | +3 to +15 | Running, at most 2,016 games | |
+| 2026-12-28 | Capture history (`capture-history`): order captures also by how well the same capture did before | +2 to +8 | Quick test queued | Not played: other weights than 1/4 (differences in nodes close to noise), and leaving it out of the quiescence search (more nodes) |
+| 2026-12-28 | Multi-cut (`multi-cut`, 3e18fac): stop when the singular search shows that other moves beat beta too | 0 to +6 | Quick test queued | |
+| 2026-12-28 | Extend by two plies when the table move is better by far (`multi-cut`, 81ec5ef), against the commit before | 0 to +6 | Quick test queued | Not played: margins without the extra 80 (24% more nodes) and with 160 extra; limits of 8 and 100 a line instead of 4 (nearly the same nodes) |
 
 ## Merged without a match
 
