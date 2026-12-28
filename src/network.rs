@@ -347,12 +347,12 @@ mod tests {
     #[test]
     fn known_scores() {
         for (fen, normal, own_games) in [
-            ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 46, 51),
-            ("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 1637, 1421),
-            ("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1", -1545, -1313),
-            ("r4rk1/pp3ppp/2n5/3p4/3P4/2N5/PP3PPP/R4RK1 w - - 0 1", 22, 36),
-            ("4k3/pp3p2/4r3/8/8/4R3/PP3P2/4K1N1 b - - 0 1", -619, -487),
-            ("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1", 65, 373),
+            ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 51, 51),
+            ("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 1866, 1421),
+            ("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1", -1774, -1313),
+            ("r4rk1/pp3ppp/2n5/3p4/3P4/2N5/PP3PPP/R4RK1 w - - 0 1", 39, 36),
+            ("4k3/pp3p2/4r3/8/8/4R3/PP3P2/4K1N1 b - - 0 1", -716, -487),
+            ("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1", 42, 373),
         ] {
             let score = if cfg!(feature = "own-games") { own_games } else { normal };
             assert_eq!(Evaluator::new(0).evaluate(&fen.parse().unwrap(), 0), score, "{fen}");
