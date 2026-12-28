@@ -389,6 +389,17 @@ past the horizon. These extensions are missing; test each with SPRT against
 - [ ] **Recapture extension:** extend a recapture on the square just captured
       on. Mostly made unnecessary by quiescence search and SEE, so expect little.
 
+### Contempt
+
+- [ ] **An option `Contempt`, 0 by default:** score a repetition or another draw as slightly
+      bad (such as -20), so that the bot avoids draws against weaker opponents. Only on for
+      the bot, and only when the opponent has a lower rating, with 0 or the opposite sign
+      against stronger ones. On 2026-12-28, 31 of its 139 blitz games were draws, against
+      opponents rated 2367 on average.
+      - *Test:* playing against itself cannot show the gain. Play it against engines that
+        are 100 to 300 Elo weaker, with and without the option, and check that it loses
+        nothing against equal ones.
+
 ### Draw rules
 
 Exact rules matter little for strength (no match would show these), but they
