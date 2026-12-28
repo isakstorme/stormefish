@@ -23,6 +23,12 @@ const HISTORY_MAX: i32 = 16_384;
 /// The table move is singular if every other move scores more than this many
 /// centipawns below its table score.
 const SINGULAR_MARGIN: i32 = 80;
+/// It is better by far, and extended by two plies, if the others are this many centipawns
+/// further below.
+const DOUBLE_MARGIN: i32 = 80;
+/// Each extension by two plies makes a line longer than its first move had, so without a
+/// limit on their number in one line, the search could grow without end.
+const MAX_DOUBLE_EXTENSIONS: i32 = 4;
 /// The static evaluation is corrected by at most this many centipawns.
 const CORRECTION_MAX: i32 = 64;
 const _: () = assert!(
@@ -179,6 +185,8 @@ pub struct Searcher {
     evals: [Option<i32>; MAX_PLY + 1],
     /// A move the next call of `pvs` must leave out; see `judge_table_move`.
     left_out: Option<Move>,
+    /// Moves on the current line that were extended by two plies.
+    double_extensions: i32,
     /// Depth of the current iteration.
     root_depth: i32,
     /// Position hashes of the game so far followed by the current search path.
@@ -218,6 +226,7 @@ impl Searcher {
             killers: [[None; 2]; MAX_PLY + 1],
             evals: [None; MAX_PLY + 1],
             left_out: None,
+            double_extensions: 0,
             root_depth: 0,
             path: Vec::new(),
             moves: Vec::new(),
@@ -442,6 +451,9 @@ impl Searcher {
     /// well, there are at least two good moves, and one of them will almost surely hold in
     /// a full search: <https://www.chessprogramming.org/Multi-Cut>.
     ///
+    /// A move that is better by far is extended by two plies, a common addition to singular
+    /// extensions. The numbers for it are our own.
+    ///
     /// Must be called before the position is added to `path`.
     fn judge_table_move(
         &mut self,
@@ -466,12 +478,16 @@ impl Searcher {
         if self.stopped {
             return Verdict::Extend(0);
         }
+        let pv_node = beta - alpha > 1;
         if others < bound {
-            return Verdict::Extend(1);
+            // One ply is enough in PV nodes, whose searches are the most expensive.
+            let double = !pv_node
+                && others < bound - DOUBLE_MARGIN
+                && self.double_extensions < MAX_DOUBLE_EXTENSIONS;
+            return Verdict::Extend(1 + double as i32);
         }
         // Not in a PV node, which needs an exact score and a best line. Nor around mate
         // scores, which a shallower search should not decide.
-        let pv_node = beta - alpha > 1;
         if !pv_node && others >= beta && beta.abs() < MATE_BOUND && others < MATE_BOUND {
             return Verdict::Cutoff(others);
         }
@@ -617,9 +633,9 @@ impl Searcher {
             }
         }
         let end = self.moves.len();
-        // Singular extension and multi-cut. Not in check, which is extended already: so no
-        // move gets a deeper search than its parent had. The limit on `ply` stops long
-        // forced lines from keeping their full depth.
+        // Singular extension and multi-cut. Not in check, which is extended already: so only
+        // a move extended by two plies gets a deeper search than its parent had. The limit
+        // on `ply` stops long forced lines from keeping their full depth.
         let verdict = match entry {
             Some(entry) if ply > 0 && !in_check && (ply as i32) < 2 * self.root_depth => {
                 self.judge_table_move(board, entry, depth, (alpha, beta), ply)
@@ -679,7 +695,10 @@ impl Searcher {
             if i == 0 {
                 // The table move comes first, unless it belongs to another position.
                 let extension = if Some(mv) == tt_move { extend } else { 0 };
+                let double = (extension == 2) as i32;
+                self.double_extensions += double;
                 s = -self.pvs(&next, depth - 1 + extension, -beta, -alpha, ply + 1, true);
+                self.double_extensions -= double;
             } else {
                 // Late move reductions.
                 let mut r = 0;
@@ -1188,9 +1207,10 @@ mod tests {
             depth: 8,
             bound: Bound::Lower,
         };
-        // Beta is out of reach, so only the comparison with the table move counts.
+        // Beta is out of reach, so only the comparison with the table move counts. In a PV
+        // node, a singular move gets one ply, however much better it is.
         let judge = |s: &mut Searcher, board: &Position, entry: Entry, depth: i32| {
-            s.judge_table_move(board, entry, depth, (2999, 3000), 1)
+            s.judge_table_move(board, entry, depth, (0, 3000), 1)
         };
         // Taking the queen is much better than anything else.
         let board: Position = "4k3/8/8/3q4/8/8/8/3RK3 w - - 0 1".parse().unwrap();
@@ -1207,6 +1227,54 @@ mod tests {
         let board: Position = "7k/8/8/8/8/1r6/7p/K7 w - - 0 1".parse().unwrap();
         assert_eq!(board.legal_moves().len(), 1);
         assert_eq!(judge(&mut s, &board, entry("a1a2", -900), 8), Verdict::Extend(1));
+    }
+
+    #[test]
+    fn moves_that_are_better_by_far_get_two_plies() {
+        let mut s = at_depth(8);
+        let board: Position = "4k3/8/8/3q4/8/8/8/3RK3 w - - 0 1".parse().unwrap();
+        let entry = |score| Entry {
+            mv: Some("d1d5".parse().unwrap()),
+            score,
+            depth: 8,
+            bound: Bound::Lower,
+        };
+        // What the others reach, by the same search that the comparison does.
+        let others = |s: &mut Searcher, score: i16| {
+            let bound = score as i32 - SINGULAR_MARGIN;
+            s.left_out = entry(score).mv;
+            s.pvs(&board, 3, bound - 1, bound, 1, false)
+        };
+        let (far, near) = (400, -400);
+        assert!(others(&mut s, far) < far as i32 - SINGULAR_MARGIN - DOUBLE_MARGIN);
+        let mut judge = |score, window, before| {
+            s.double_extensions = before;
+            s.judge_table_move(&board, entry(score), 8, window, 1)
+        };
+        let zero = (2999, 3000);
+        assert_eq!(judge(far, zero, 0), Verdict::Extend(2));
+        assert_eq!(judge(far, zero, MAX_DOUBLE_EXTENSIONS - 1), Verdict::Extend(2));
+        // One ply at the limit and in a PV node.
+        assert_eq!(judge(far, zero, MAX_DOUBLE_EXTENSIONS), Verdict::Extend(1));
+        assert_eq!(judge(far, (0, 3000), 0), Verdict::Extend(1));
+        // Somewhere between "far" and "not singular", one ply is enough.
+        let verdicts: Vec<_> = (near..=far).step_by(10).map(|v| judge(v, zero, 0)).collect();
+        assert!(verdicts.contains(&Verdict::Extend(1)), "{verdicts:?}");
+    }
+
+    #[test]
+    fn double_extensions_are_counted_only_on_their_line() {
+        let mut s = Searcher::new(16, Arc::default());
+        let board = "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1";
+        let board = board.parse().unwrap();
+        // Also when the search is stopped in the middle of a line.
+        for limits in [
+            Limits { depth: Some(11), ..Default::default() },
+            Limits { nodes: Some(50_000), ..Default::default() },
+        ] {
+            s.search(&board, &[], &limits).unwrap();
+            assert_eq!(s.double_extensions, 0);
+        }
     }
 
     #[test]
@@ -1235,7 +1303,7 @@ mod tests {
         // Only one good move: beta is beaten by the table move alone.
         let board: Position = "4k3/8/8/3q4/8/8/8/3RK3 w - - 0 1".parse().unwrap();
         let entry = Entry { mv: Some("d1d5".parse().unwrap()), ..entry(400) };
-        assert_eq!(s.judge_table_move(&board, entry, 8, (199, 200), 1), Verdict::Extend(1));
+        assert_eq!(s.judge_table_move(&board, entry, 8, (199, 200), 1), Verdict::Extend(2));
     }
 
     #[test]
