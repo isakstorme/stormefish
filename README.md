@@ -207,7 +207,7 @@ which asks for the new one.
 | Speed, with the same moves | The same, and compare the speed in `bench` |
 | Anything that changes how it plays, even one number | `cargo test --release`, `scripts/cloud_test.sh --quick`, then `scripts/cloud_test.sh` |
 | Time management, a larger network, and pruning or reductions that depend on depth | The same, and then `scripts/cloud_test.sh --time 20+0.2` |
-| A release | `scripts/cloud_test.sh --time 20+0.2 --base <last version>`, such as `--base v4`, and the rating on the CCRL scale |
+| A release | `scripts/cloud_test.sh --time 20+0.2 --base <last version>`, such as `--base v4.2`, the same with `--features own-games`, and the rating on the CCRL scale |
 
 `cargo test` checks that the code is correct, and the others are explained below.
 [docs/tools.md](docs/tools.md#tests) lists every test. A quick test that is unclear does not
