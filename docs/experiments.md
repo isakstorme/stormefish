@@ -59,7 +59,8 @@ Largest possible gain first:
 | 2026-12-28 | Pondering (`pondering`): on against off, only for the bot; off by default, and then the same nodes | +20 to +60 | Not played as a match. In 20 fast local games 69% of the guesses were right, with no losses on time | Merged, and on for the bot. The time budget does not use the saved time yet |
 | 2026-12-28 | One network with all that won: 1024 hidden values, 10% weight on the result, and trained with 8 outputs (`leela-r10-b8`), against `leela-1024` | +5 to +25 | Training | |
 | 2026-12-28 | Release match of v4.3: `main-candidate` (289ab58) against v4.2 at 20+0.2 | +60 to +110 | **+62 (+51 to +73)**, 1,008 games, no losses on time | Less than the changes added up (+91) |
-| 2026-12-28 | The same for the `own-games` build, at 5+0.05 | +100 to +150 | Queued, at most 2,016 games | |
+| 2026-12-28 | The same for the `own-games` build, at 5+0.05 | +100 to +150 | **+138 (+123 to +153)**, 1,008 games, no losses on time | |
+| 2026-12-28 | The same with v4.2's `own-games` network on both sides, to compare the search (`own-search-check`) | +10 to +30 | Running, at most 2,016 games | Not for merging |
 
 ## Merged without a match
 
