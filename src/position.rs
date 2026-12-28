@@ -35,6 +35,7 @@ pub struct Position {
     pinned: BitBoard,
     hash: u64,
     pawn_hash: u64,
+    piece_hashes: [u64; 2],
 }
 
 impl Default for Position {
@@ -58,6 +59,7 @@ impl Position {
         pinned: BitBoard::EMPTY,
         hash: 0,
         pawn_hash: 0,
+        piece_hashes: [0; 2],
     };
 
     pub fn side_to_move(&self) -> Color {
@@ -129,6 +131,11 @@ impl Position {
     /// Identifies the squares of the pawns of both colours, and nothing else.
     pub fn pawn_hash(&self) -> u64 {
         self.pawn_hash
+    }
+
+    /// Identifies the squares of the other pieces of one colour, the king included.
+    pub fn piece_hash(&self, color: Color) -> u64 {
+        self.piece_hashes[color as usize]
     }
 
     pub(crate) fn can_castle(&self, color: Color, wing: usize) -> bool {
@@ -255,6 +262,8 @@ impl Position {
         self.hash ^= key;
         if piece == Piece::Pawn {
             self.pawn_hash ^= key;
+        } else {
+            self.piece_hashes[color as usize] ^= key;
         }
     }
 
@@ -600,6 +609,50 @@ mod tests {
         assert_ne!(after(START_FEN, "e2e3").pawn_hash(), start);
         assert_ne!(hash("4k3/8/8/8/4P3/8/8/4K3 w - - 0 1"), hash("4k3/8/8/8/4p3/8/8/4K3 w - - 0 1"));
         assert_eq!(hash("4k3/8/8/8/8/8/8/4K3 w - - 0 1"), 0);
+    }
+
+    #[test]
+    fn piece_hashes_know_the_other_pieces_of_one_colour() {
+        let slow = |position: &Position, color: Color| {
+            let mut hash = 0;
+            for sq in position.colors(color) & !position.pieces(Piece::Pawn) {
+                let piece = position.piece_on(sq).unwrap();
+                hash ^= KEYS.pieces[color as usize][piece as usize][sq.index()];
+            }
+            hash
+        };
+        let check = |position: &Position, what: &str| {
+            for color in [Color::White, Color::Black] {
+                assert_eq!(position.piece_hash(color), slow(position, color), "{position} {what}");
+            }
+        };
+        // Every kind of move: captures, en passant, castling to both sides, and promotions
+        // with and without a capture. After each of them also a null move.
+        for (fen, moves) in [
+            (START_FEN, "e2e4 d7d5 e4d5 d8d5 b1c3 d5d2 c1d2 g8f6 f1d3 g7g6 g1f3 f8g7 e1g1 e8g8"),
+            (START_FEN, "e2e4 a7a6 e4e5 d7d5 e5d6 e8d7"),
+            ("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1", "e1g1 e8c8 a1a7 d8d1 f1d1"),
+            ("r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 1", "e8g8 e1c1 f8f1 d1f1"),
+            ("1n5k/P7/8/8/8/8/p7/7K w - - 0 1", "a7b8q h8h7 h1h2 a2a1n"),
+        ] {
+            let mut position: Position = fen.parse().unwrap();
+            check(&position, "at the start");
+            for mv in moves.split(' ') {
+                assert!(position.is_legal(mv.parse().unwrap()), "{fen} {mv}");
+                position.play(mv.parse().unwrap());
+                check(&position, mv);
+                if let Some(next) = position.null_move() {
+                    check(&next, "after a null move");
+                }
+            }
+        }
+        // Pawns and the pieces of the other colour do not matter.
+        let start = Position::default();
+        let moved = after(START_FEN, "e2e4 g8f6");
+        assert_eq!(moved.piece_hash(Color::White), start.piece_hash(Color::White));
+        assert_ne!(moved.piece_hash(Color::Black), start.piece_hash(Color::Black));
+        // The two colours are told apart.
+        assert_ne!(start.piece_hash(Color::White), start.piece_hash(Color::Black));
     }
 
     #[test]
