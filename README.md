@@ -179,6 +179,23 @@ With 7 or fewer pieces on the board, the bot plays the move from Lichess's onlin
 endgame tablebase instead of searching, however little time is left. If the tablebase does
 not answer, the engine moves. This is set under `online_moves:` in `lichess/config.yml`.
 
+### On a server
+
+A server keeps the bot online day and night. `scripts/setup_server.sh` prepares one with
+Ubuntu 24.04, on Intel, AMD or ARM processors; its first lines tell how to use it. The bot
+then runs as the service `stormefish`, which also starts it after a restart of the server.
+To update it:
+
+```sh
+systemctl --user stop stormefish    # waits until the current game is over
+git -C ~/stormefish pull --ff-only
+systemctl --user start stormefish
+```
+
+Also stop the service before you restart the server, since Ubuntu otherwise gives the bot
+only 2 minutes to finish its game, and before you start the bot by hand. If you changed
+`lichess/config.yml` on the server, an update that changes it too stops with an error.
+
 ### Challenging other bots
 
 `scripts/run_bot.sh` only accepts challenges. To also have it challenge other
