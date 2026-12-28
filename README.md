@@ -446,3 +446,8 @@ This uses every thread and makes about 3 million positions an hour on a laptop w
   1.0](https://opendatacommons.org/licenses/odbl/1-0/), as converted by the Stockfish project in
   [master-binpacks](https://huggingface.co/datasets/official-stockfish/master-binpacks).
   The scripts that select the positions are in [training](training).
+- [Trinity](https://github.com/ayman803/trinity) by ayman803, another chess engine in Rust:
+  Stormefish follows its example in much of its design and way of working, such as training
+  on Leela's games, choosing the network's output by the number of pieces, and developing
+  with several AI agents whose changes must win a match. These ideas come from its
+  documentation; no code was copied.
