@@ -201,7 +201,7 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       **6% slower** here: 4% fewer instructions, but 33% more wrongly predicted branches,
       partly in `pick` in `src/search.rs`. The script is on the branch `pgo-build`. Worth
       trying again on another processor, or after `pick` works without branches.
-- [ ] **Use more of the clock with an increment:** on 2026-12-27 the bot ended three
+- [x] **Use more of the clock with an increment:** on 2026-12-27 the bot ended three
       games of 300+2 with 160 to 229 seconds left, and its clock grew late in the game.
       In [LtJwEz3H](https://lichess.org/LtJwEz3H) it missed 16. Bxh6 after 6 seconds
       (Stockfish: +2.7 against +1.5). With the same clock and 4 threads, it played
@@ -258,7 +258,7 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       - Think longer when the score has dropped since the previous depth.
       - Stop earlier when nearly all nodes went into the best move, so another
         move is unlikely to replace it.
-      - Tune the numbers: planning for 30 more moves, three quarters of the
+      - Tune the numbers: planning for 22 more moves, three quarters of the
         increment, the soft limit (3/5 of the target) and the hard limit (3 times
         the target, at most a quarter of the clock).
 
