@@ -8,7 +8,8 @@ engine:
   dir: "../target/release/" # relative to the lichess-bot checkout inside this repo
   name: "stormefish"
   protocol: "uci"
-  ponder: false             # not supported by the engine yet
+  ponder: true              # think in the opponent's time too; false turns it off, and saves
+                            # heat and battery. lichess-bot sets the engine's option Ponder
   polyglot:
     enabled: false          # the engine can read a book of its own: the option BookFile
   online_moves:
