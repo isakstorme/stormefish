@@ -319,6 +319,9 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
         random, play a few games, move towards the side that wins, and repeat. It
         takes tens of thousands of fast games, so run it in the cloud. Confirm the
         result with a match.
+      - After that, play the ideas again that lost or gained nothing with an earlier
+        network: multi-cut, extending by two plies, and capture history. The search and
+        the evaluation depend on each other, so improve them in turns.
 - [ ] **Automatic weight tuning** (`examples/`, Texel tuning): the piece values and
       square tables are the published PeSTO ones, and most other evaluation weights
       were chosen by hand. Tune them all together, king danger included:
