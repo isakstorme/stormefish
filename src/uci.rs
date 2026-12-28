@@ -1,5 +1,5 @@
 //! UCI protocol: reads commands from standard input, keeps the position, and
-//! answers `go` from the opening book or with a search on a separate thread.
+//! answers `go` from a book of searched positions or with a search on a separate thread.
 
 use std::io::{self, BufRead};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -7,7 +7,6 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use crate::book::Book;
 use crate::position::Position;
 use crate::search::Searcher;
 use crate::searched_book::SearchedBook;
@@ -22,8 +21,6 @@ struct Engine {
     searcher: Arc<Mutex<Searcher>>,
     stop: Arc<AtomicBool>,
     worker: Option<JoinHandle<()>>,
-    book: Book,
-    own_book: bool,
     /// From the option `BookFile`, and not there by default.
     searched_book: Option<SearchedBook>,
     /// Whether "out of book" has been printed this game.
@@ -42,8 +39,6 @@ pub fn run() {
         searcher: Arc::new(Mutex::new(searcher)),
         stop,
         worker: None,
-        book: Book::embedded(),
-        own_book: true,
         searched_book: None,
         left_book: false,
         overhead: Duration::from_millis(DEFAULT_OVERHEAD_MS),
@@ -60,7 +55,6 @@ pub fn run() {
                 println!("id author isakstorme");
                 println!("option name Hash type spin default {DEFAULT_HASH_MB} min 1 max 4096");
                 println!("option name Threads type spin default 1 min 1 max {MAX_THREADS}");
-                println!("option name OwnBook type check default true");
                 println!("option name BookFile type string default <empty>");
                 println!(
                     "option name Move Overhead type spin default {DEFAULT_OVERHEAD_MS} min 0 max 5000"
@@ -120,7 +114,6 @@ impl Engine {
                     self.searcher.lock().unwrap().set_threads(n.clamp(1, MAX_THREADS));
                 }
             }
-            "ownbook" => self.own_book = value.eq_ignore_ascii_case("true"),
             "bookfile" => self.load_book(&value),
             "move overhead" => {
                 if let Ok(ms) = value.parse::<u64>() {
@@ -189,7 +182,7 @@ impl Engine {
         };
         let infinite = words.contains(&"infinite");
 
-        // Use the books when playing, not when analysing to a fixed depth.
+        // Use the book when playing, not when analysing to a fixed depth.
         let playing = (limits.clock.is_some() || limits.movetime.is_some()) && !infinite;
         if let Some(book) = self.searched_book.as_ref().filter(|_| playing) {
             if let Some((mv, score)) = book.pick(&self.board, &self.game) {
@@ -198,15 +191,8 @@ impl Engine {
                 return;
             }
         }
-        if self.own_book && playing {
-            if let Some(mv) = self.book.pick(&self.board) {
-                println!("info string book move");
-                println!("bestmove {mv}");
-                return;
-            }
-        }
         // Announce the first move after leaving the book, once per game.
-        let announce = (self.own_book || self.searched_book.is_some()) && playing && !self.left_book;
+        let announce = self.searched_book.is_some() && playing && !self.left_book;
         self.left_book |= announce;
 
         self.stop.store(false, Ordering::Relaxed);

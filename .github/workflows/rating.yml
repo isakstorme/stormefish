@@ -81,6 +81,7 @@ jobs:
           bash get_opponent.sh "$OPPONENT" opponent
           # Half the threads, so that games do not share a processor core.
           threads=$(( $(nproc) / 2 > 0 ? $(nproc) / 2 : 1 ))
+          # Versions up to 4.2 have a book of their own; later ones ignore this option.
           ./match './stormefish;OwnBook=false;Hash=64' './opponent;Hash=64' \
               "$(( (GAMES + PARTS - 1) / PARTS ))" "$TIME" "$threads" --openings lichess.txt --save "$RESULT.txt"
       - uses: actions/upload-artifact@v7

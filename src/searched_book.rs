@@ -8,8 +8,8 @@
 //! side to move. All moves in the file are good enough to play, the best one first.
 
 use std::collections::HashMap;
+use std::hash::{BuildHasher, RandomState};
 
-use crate::book::{key, random};
 use crate::position::Position;
 use crate::types::Move;
 
@@ -104,6 +104,19 @@ impl SearchedBook {
     }
 }
 
+/// A random number below `end`.
+fn random(end: u64) -> u64 {
+    // RandomState is randomly seeded, which is all the randomness needed here.
+    RandomState::new().hash_one(0u8) % end
+}
+
+/// The first four FEN fields. The en passant square is only there when the capture
+/// is legal, so that transpositions match.
+pub fn key(board: &Position) -> String {
+    let fen = board.to_string();
+    fen.split(' ').take(4).collect::<Vec<_>>().join(" ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,6 +134,15 @@ mod tests {
         let line = SearchedBook::line(&board, &moves);
         assert_eq!(line, format!("{START}\te2e4:31 d2d4:-4\n"));
         assert_eq!(book(&line).unwrap().get(&board), Some(&moves[..]));
+    }
+
+    #[test]
+    fn key_ignores_unusable_en_passant() {
+        let mut board = Position::default();
+        board.play("e2e4".parse().unwrap());
+        assert!(key(&board).ends_with("b KQkq -"));
+        let usable: Position = "4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1".parse().unwrap();
+        assert!(key(&usable).ends_with("w - d6"));
     }
 
     #[test]

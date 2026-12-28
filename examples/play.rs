@@ -8,7 +8,6 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use stormefish::book::Book;
 use stormefish::eval::insufficient_material;
 use stormefish::movegen::Status;
 use stormefish::position::Position;
@@ -75,7 +74,7 @@ impl Game {
     }
 }
 
-fn handle(mut stream: TcpStream, searcher: &Mutex<Searcher>, book: &Book) -> std::io::Result<()> {
+fn handle(mut stream: TcpStream, searcher: &Mutex<Searcher>) -> std::io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(10)))?;
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut request = String::new();
@@ -98,11 +97,8 @@ fn handle(mut stream: TcpStream, searcher: &Mutex<Searcher>, book: &Book) -> std
             let ms = param("ms").parse::<u64>().unwrap_or(1000).clamp(10, 60_000);
             let limits =
                 Limits { movetime: Some(Duration::from_millis(ms)), ..Default::default() };
-            let mv = book.pick(&game.board).or_else(|| {
-                let mut searcher = searcher.lock().unwrap();
-                searcher.search(&game.board, &game.earlier, &limits).map(|r| r.0)
-            });
-            let mv = mv.map(|m| m.to_string()).unwrap_or_default();
+            let best = searcher.lock().unwrap().search(&game.board, &game.earlier, &limits);
+            let mv = best.map(|(mv, _)| mv.to_string()).unwrap_or_default();
             ("200 OK", "application/json", format!(r#"{{"move":"{mv}"}}"#))
         }
         _ => ("404 Not Found", "text/plain", "not found".to_owned()),
@@ -117,13 +113,12 @@ fn handle(mut stream: TcpStream, searcher: &Mutex<Searcher>, book: &Book) -> std
 
 fn main() -> std::io::Result<()> {
     let searcher = Arc::new(Mutex::new(Searcher::new(128, Arc::default())));
-    let book = Arc::new(Book::embedded());
     let listener = TcpListener::bind(ADDRESS)?;
     println!("Play at http://{ADDRESS} (Ctrl-C to stop)");
     for stream in listener.incoming().flatten() {
-        let (searcher, book) = (searcher.clone(), book.clone());
+        let searcher = searcher.clone();
         std::thread::Builder::new().stack_size(32 << 20).spawn(move || {
-            let _ = handle(stream, &searcher, &book);
+            let _ = handle(stream, &searcher);
         })?;
     }
     Ok(())

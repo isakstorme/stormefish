@@ -39,6 +39,7 @@ jobs:
           # Half the threads, so that games do not share a processor core.
           threads=$(( $(nproc) / 2 > 0 ? $(nproc) / 2 : 1 ))
           lscpu | grep 'Model name'
+          # Versions up to 4.2 have a book of their own; later ones ignore this option.
           ./match './new;OwnBook=false' './base;OwnBook=false' "$GAMES" "$TIME" "$threads" \
               --openings lichess.txt --save "$RESULT.txt"
       - uses: actions/upload-artifact@v7

@@ -1,7 +1,6 @@
 pub mod attacks;
 pub mod bench;
 pub mod bitboard;
-pub mod book;
 pub mod eval;
 pub mod movegen;
 pub mod network;

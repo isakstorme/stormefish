@@ -68,7 +68,7 @@ fn handshake_lists_options() {
     engine.send("uci");
     let lines = engine.until("uciok");
     assert!(lines.iter().any(|l| l.starts_with("id name Stormefish")));
-    for option in ["Hash", "OwnBook", "BookFile", "Move Overhead"] {
+    for option in ["Hash", "BookFile", "Move Overhead"] {
         assert!(lines.iter().any(|l| l.starts_with(&format!("option name {option} "))), "{option}");
     }
     engine.send("isready");
@@ -92,21 +92,6 @@ fn plays_legal_moves_through_a_game() {
 }
 
 #[test]
-fn uses_the_book_only_when_playing() {
-    let mut engine = Engine::start();
-    let lines = engine.go("startpos", "wtime 60000 btime 60000");
-    assert!(lines.contains(&"info string book move".to_string()), "{lines:?}");
-
-    // Analysis to a fixed depth searches instead.
-    let lines = engine.go("startpos", "depth 3");
-    assert!(!lines.iter().any(|l| l.contains("book move")), "{lines:?}");
-
-    engine.send("setoption name OwnBook value false");
-    let lines = engine.go("startpos", "movetime 50");
-    assert!(!lines.iter().any(|l| l.contains("book move")), "{lines:?}");
-}
-
-#[test]
 fn plays_from_a_book_file_only_when_asked() {
     let path = std::env::temp_dir().join(format!("stormefish-uci-{}", std::process::id()));
     let start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -";
@@ -116,7 +101,6 @@ fn plays_from_a_book_file_only_when_asked() {
     let booked = |lines: &[String]| lines.iter().any(|l| l.contains("book move"));
 
     let mut engine = Engine::start();
-    engine.send("setoption name OwnBook value false");
     assert!(!booked(&engine.go("startpos", "movetime 50")));
     engine.send(&option);
     assert!(engine.until("info string BookFile")[0].ends_with(": 1 positions"));
