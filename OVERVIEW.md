@@ -196,8 +196,8 @@ wrote at once fails the key check.
 
 Scores a position in centipawns from the side to move's point of view, with a small
 neural network (NNUE) in `src/network.bin`. It was trained on about 2 billion
-positions from games of Leela Chess Zero, to predict a mix of Leela's score (70%) and
-the result of the game (30%).
+positions from games of Leela Chess Zero, to predict a mix of Leela's score (90%) and
+the result of the game (10%).
 
 - **Inputs:** 768, one for each piece, colour and square. A network can also have 768 for
   each of 6 areas of the own king, or king buckets (`src/king_buckets.rs`), so that a piece
@@ -209,8 +209,8 @@ the result of the game (30%).
 - **Output:** the hidden values are limited to 0 to 1 and squared (SCReLU), then
   multiplied by the output weights and added up. There are 8 sets of output weights, and
   the number of pieces on the board chooses one (2 to 5 pieces the first, 30 to 32 the
-  last), so that the network can judge openings and endgames differently. The present
-  networks were trained with one output, so their 8 sets are equal.
+  last), so that the network can judge openings and endgames differently. The network
+  for `own-games` was trained with one output, so its 8 sets are equal.
 
 All of it uses whole numbers. A move changes few pieces, so the hidden values are
 not computed again: the evaluator remembers them for each ply, compares the pieces with

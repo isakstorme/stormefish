@@ -170,14 +170,14 @@ endgames differently. The number of pieces on the board, with kings and pawns, c
 2 to 5 pieces the first, 6 to 9 the second, and so on, and 30 to 32 the last. This is
 `MaterialCount<8>` of bullet, and the engine has the same rule.
 
-The networks in the log up to `second-512` have one output. `evaluate` and `scores` can still
+The networks in the log up to `second-512` have one output, unless it says 8 outputs. `evaluate` and `scores` can still
 read them. For the engine, copy the output 8 times, which gives the same scores:
 
 ```
 cargo run --release --manifest-path training/trainer/Cargo.toml -- copy-output old.bin new.bin
 ```
 
-Both networks in the engine were converted in this way, until new ones are trained.
+The `own-games` network in the engine was converted in this way, until a new one is trained.
 
 One game in 100 is kept apart. `trainer evaluate` compares the error on those with
 the error on positions trained on: if the first is clearly larger, the network
@@ -197,9 +197,9 @@ Every network that was tried. The files are in the `networks` release on GitHub.
 | leela-512 | 2026-12-28 | Leela, about 2 billion positions | 512 hidden neurons, otherwise the same, 25 minutes | 0.01947 / 0.01994 | +226 Elo at 5+0.05 against `first`, and +35 against leela-256. In v4.2 |
 | leela-long-512 | 2026-12-28 | The same as leela-512 | 512 hidden neurons, 30% result, 120 superbatches, 90 minutes | 0.01911 / 0.01958 on Leela's positions | +31 Elo at 5+0.05 against leela-512 |
 | leela-result10-512 | 2026-12-28 | The same as leela-512 | 512 hidden neurons, 10% result, 120 superbatches, 93 minutes. Scores 2% larger than those of leela-long-512 | 0.01914 / 0.01959, measured with 30% result like the others | +5 Elo at 5+0.05 against leela-long-512 |
-| leela-1024 | 2026-12-28 | The same as leela-512 | 1024 hidden neurons, 30% result, 120 superbatches, 2 hours. Scores 5% larger than those of leela-long-512, so its scale is 180 | 0.01797 / 0.01849 | +42 Elo at 5+0.05 against leela-long-512. In the engine |
+| leela-1024 | 2026-12-28 | The same as leela-512 | 1024 hidden neurons, 30% result, 120 superbatches, 2 hours. Scores 5% larger than those of leela-long-512, so its scale is 180 | 0.01797 / 0.01849 | +42 Elo at 5+0.05 against leela-long-512. In v4.3 |
 | leela-buckets-512 | 2026-12-28 | The same as leela-512 | 512 hidden neurons, 8 outputs chosen by the number of pieces, 30% result, 120 superbatches. Scores as large as those of leela-long-512 | 0.01890 / 0.01939 | +25 Elo at 50 ms per move against leela-long-512 |
-| leela-r10-b8-1024 | 2026-12-28 | The same as leela-512 | `HIDDEN=1024 RESULT_SHARE=0.1`, 8 outputs, 10% result, 120 superbatches, 2 hours. Scores as large as those of leela-1024 | 0.01774 / 0.01823, measured with 30% result like the others | Not played yet |
+| leela-r10-b8-1024 | 2026-12-28 | The same as leela-512 | `HIDDEN=1024 RESULT_SHARE=0.1`, 8 outputs, 10% result, 120 superbatches, 2 hours. Scores as large as those of leela-1024 | 0.01774 / 0.01823, measured with 30% result like the others | +16 Elo at 5+0.05 against leela-1024. In the engine |
 | second-128 | 2026-12-28 | Own games, seeds 2 to 5, about 72 million positions. 2 and 3 as for `first`, 4 and 5 played by v4 (its network is `first`) | 128 hidden neurons, 30% result, 30 superbatches | 0.00945 / 0.00976 (other positions than for `first`) | Not played |
 | second-256 | 2026-12-28 | The same as second-128 | 256 hidden neurons, otherwise the same | 0.00904 / 0.00964, the lowest of the three | +110 Elo at 5+0.05 against `first`. In the `own-games` build |
 | second-512 | 2026-12-28 | The same as second-128 | 512 hidden neurons, otherwise the same | 0.00859 / 0.00970: it still remembers its positions | Not played |
