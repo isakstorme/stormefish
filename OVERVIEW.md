@@ -131,14 +131,23 @@ The idea is from [chessprogramming.org](https://www.chessprogramming.org/Static_
 order is:
 
 1. The transposition table move
-2. Captures that do not lose material and queen promotions, most valuable victim
-   first and then least valuable attacker (MVV-LVA)
+2. Captures that do not lose material and queen promotions, by the value of the victim,
+   then the least valuable attacker (MVV-LVA), and capture history (below)
 3. Two killer moves: quiet moves that recently caused a cutoff at the same ply
 4. Other quiet moves by history score, which rises when a move causes a cutoff
    and falls when it was tried without success. It is the sum of three scores: one
    for the move itself, and two ("continuation history") for the move as an answer
    to the opponent's last move and as a follow-up to our own move before that
-5. Captures that lose material
+5. Captures that lose material, in the same order as the other captures
+
+**Capture history** remembers how well a capture did before, by the piece that moves, the
+square and the captured piece. A capture that causes a cutoff gets the same bonus as a
+quiet move, and the captures tried before the move that causes one get the penalty, also
+when that move is quiet. With the best history, a capture can come before one with the
+worst history that wins a piece worth up to about five pawns more. Quiescence search uses
+these scores for its order too, but does not change them. Every thread has its own table,
+and a new game clears it. The idea is from
+[chessprogramming.org](https://www.chessprogramming.org/History_Heuristic).
 
 Static exchange evaluation (SEE) decides whether a capture loses material. It
 plays out all recaptures on the target square, least valuable piece first.

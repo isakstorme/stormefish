@@ -35,6 +35,15 @@ const _: () = assert!(
 /// score of a good capture, and subtracted for a losing one.
 const HASH_MOVE: i32 = 1_000_000;
 const CAPTURE: i32 = 100_000;
+/// The capture history counts for this part in the score of a capture. A capture with the
+/// best history then comes before one with the worst that wins a piece worth up to about
+/// five pawns more.
+const CAPTURE_HISTORY_PART: i32 = 4;
+const _: () = assert!(
+    17 * PIECE_VALUE[Piece::Queen as usize] + 2 * HISTORY_MAX / CAPTURE_HISTORY_PART - CAPTURE
+        < -3 * HISTORY_MAX,
+    "a losing capture must come after every quiet move",
+);
 
 /// The move played at a ply: the piece that moved and its destination.
 type Played = Option<(Piece, Square)>;
@@ -144,6 +153,50 @@ fn corrects(score: i32, bound: Bound, eval: i32) -> bool {
         }
 }
 
+/// Capture history: how well captures did before, by [side to move][piece that
+/// moves][destination][captured piece]. The idea is described on
+/// <https://www.chessprogramming.org/History_Heuristic>.
+struct CaptureHistory([[[[i16; 6]; 64]; 6]; 2]);
+
+impl CaptureHistory {
+    fn new() -> Self {
+        Self([[[[0; 6]; 64]; 6]; 2])
+    }
+
+    /// The place of a capture in the table: side, piece, destination and captured piece.
+    fn index(board: &Position, mv: Move) -> (usize, usize, usize, usize) {
+        let piece = board.piece_on(mv.from).unwrap();
+        // The destination is empty for en passant.
+        let victim = board.piece_on(mv.to).unwrap_or(Piece::Pawn);
+        (board.side_to_move() as usize, piece as usize, mv.to.index(), victim as usize)
+    }
+
+    /// Zero for a move that captures nothing.
+    fn get(&self, board: &Position, mv: Move) -> i32 {
+        if !board.is_capture(mv) {
+            return 0;
+        }
+        let (side, piece, to, victim) = Self::index(board, mv);
+        self.0[side][piece][to][victim] as i32
+    }
+
+    /// `mv` must be a capture.
+    fn update(&mut self, board: &Position, mv: Move, delta: i32) {
+        let (side, piece, to, victim) = Self::index(board, mv);
+        let h = &mut self.0[side][piece][to][victim];
+        *h = adjusted(*h as i32, delta) as i16;
+    }
+
+    fn values(&mut self) -> impl Iterator<Item = &mut i16> {
+        self.0.iter_mut().flatten().flatten().flatten()
+    }
+}
+
+/// The bonus for a move that causes a cutoff, and the penalty for those tried before it.
+fn history_bonus(depth: i32) -> i32 {
+    (depth * depth * 16).min(1200)
+}
+
 /// A history score after a bonus or penalty. The pull towards zero keeps it
 /// within +-`HISTORY_MAX`.
 fn adjusted(h: i32, delta: i32) -> i32 {
@@ -160,6 +213,7 @@ pub struct Searcher {
     history: [[[i32; 64]; 64]; 2],
     /// Scores after the opponent's last move, and after our own move before it.
     continuation: [Continuation; 2],
+    captures: CaptureHistory,
     corrections: Corrections,
     /// The move played at each ply of the current search path; `None` for a
     /// null move.
@@ -179,6 +233,8 @@ pub struct Searcher {
     moves: Vec<(i32, Move)>,
     /// The quiet moves searched so far, for the same nodes.
     quiets: Vec<Move>,
+    /// The captures searched so far, for the same nodes.
+    tried_captures: Vec<Move>,
     evaluator: Evaluator,
     stop: Arc<AtomicBool>,
     stopped: bool,
@@ -204,6 +260,7 @@ impl Searcher {
             helper_stop: Arc::default(),
             history: [[[0; 64]; 64]; 2],
             continuation: [Continuation::new(), Continuation::new()],
+            captures: CaptureHistory::new(),
             corrections: Corrections::new(),
             played: [None; MAX_PLY + 1],
             killers: [[None; 2]; MAX_PLY + 1],
@@ -213,6 +270,7 @@ impl Searcher {
             path: Vec::new(),
             moves: Vec::new(),
             quiets: Vec::new(),
+            tried_captures: Vec::new(),
             evaluator: Evaluator::new(MAX_PLY),
             stop,
             stopped: false,
@@ -258,6 +316,7 @@ impl Searcher {
         for h in self.continuation.iter_mut().flat_map(Continuation::values) {
             *h = 0;
         }
+        self.captures.values().for_each(|h| *h = 0);
         self.corrections.clear();
     }
 
@@ -308,6 +367,7 @@ impl Searcher {
         self.path = game.to_vec();
         self.moves.clear();
         self.quiets.clear();
+        self.tried_captures.clear();
         self.killers = [[None; 2]; MAX_PLY + 1];
         for h in self.history.iter_mut().flatten().flatten() {
             *h /= 4;
@@ -315,6 +375,7 @@ impl Searcher {
         for table in &mut self.continuation {
             table.values().for_each(|h| *h /= 4);
         }
+        self.captures.values().for_each(|h| *h /= 4);
         self.played = [None; MAX_PLY + 1];
 
         let mut legal = board.legal_moves();
@@ -606,6 +667,7 @@ impl Searcher {
         let mut best = -INF;
         let mut best_move = None;
         let first_quiet = self.quiets.len();
+        let first_capture = self.tried_captures.len();
         self.path.push(board.hash());
         for i in 0..end - first {
             let (score, mv) = pick(&mut self.moves[first..end], i);
@@ -678,10 +740,16 @@ impl Searcher {
                     if alpha >= beta {
                         // Without the excluded move, the bound is a lower one, so
                         // beating it does not make a move good.
-                        if quiet && excluded.is_none() {
-                            let quiets = std::mem::take(&mut self.quiets);
-                            self.reward(board, mv, &quiets[first_quiet..], depth, ply);
-                            self.quiets = quiets;
+                        if excluded.is_none() {
+                            if quiet {
+                                let quiets = std::mem::take(&mut self.quiets);
+                                self.reward(board, mv, &quiets[first_quiet..], depth, ply);
+                                self.quiets = quiets;
+                            }
+                            // Also after a quiet move: the captures before it did not
+                            // cause the cutoff.
+                            let captures = &self.tried_captures[first_capture..];
+                            reward_capture(&mut self.captures, board, mv, captures, depth);
                         }
                         break;
                     }
@@ -689,11 +757,14 @@ impl Searcher {
             }
             if quiet {
                 self.quiets.push(mv);
+            } else if board.is_capture(mv) {
+                self.tried_captures.push(mv);
             }
         }
         self.path.pop();
         self.moves.truncate(first);
         self.quiets.truncate(first_quiet);
+        self.tried_captures.truncate(first_capture);
         if self.stopped {
             return 0;
         }
@@ -822,7 +893,7 @@ impl Searcher {
             self.killers[ply][1] = self.killers[ply][0];
             self.killers[ply][0] = Some(mv);
         }
-        let bonus = (depth * depth * 16).min(1200);
+        let bonus = history_bonus(depth);
         let us = board.side_to_move();
         let earlier = self.earlier(ply);
         let mut update = |m: Move, delta: i32| {
@@ -863,7 +934,9 @@ impl Searcher {
             } else if board.is_capture(mv) || mv.promotion == Some(Piece::Queen) {
                 let attacker = board.piece_on(mv.from).unwrap();
                 let gain = victim_value(board, mv) * 16 - attacker as i32
-                    + mv.promotion.map_or(0, |p| PIECE_VALUE[p as usize]);
+                    + mv.promotion.map_or(0, |p| PIECE_VALUE[p as usize])
+                    // Never below zero, so that a good capture stays above `CAPTURE`.
+                    + (self.captures.get(board, mv) + HISTORY_MAX) / CAPTURE_HISTORY_PART;
                 if loses_material(board, mv) { gain - CAPTURE } else { gain + CAPTURE }
             } else if self.killers[ply][0] == Some(mv) {
                 90_000
@@ -879,6 +952,24 @@ impl Searcher {
                         .sum::<i32>()
             };
         }
+    }
+}
+
+/// Updates the capture history after `best` caused a cutoff. `best` can be a quiet move;
+/// `tried` are the captures searched before it.
+fn reward_capture(
+    history: &mut CaptureHistory,
+    board: &Position,
+    best: Move,
+    tried: &[Move],
+    depth: i32,
+) {
+    let bonus = history_bonus(depth);
+    if board.is_capture(best) {
+        history.update(board, best, bonus);
+    }
+    for &mv in tried {
+        history.update(board, mv, -bonus);
     }
 }
 
@@ -1110,6 +1201,101 @@ mod tests {
         let mut s = Searcher::new(16, Arc::default());
         s.root_depth = root_depth;
         s
+    }
+
+    fn capture_history_is_empty(s: &mut Searcher) -> bool {
+        s.captures.values().all(|h| *h == 0)
+    }
+
+    #[test]
+    fn capture_history_depends_on_the_piece_the_square_and_the_victim() {
+        let mut s = Searcher::new(1, Arc::default());
+        s.set_threads(2);
+        // A pawn and a rook can take the knight, and the pawn also a bishop.
+        let board: Position = "4k3/8/8/2bn4/3PP3/8/8/3RK3 w - - 0 1".parse().unwrap();
+        let [pawn, other_pawn, quiet] = ["e4d5", "d4c5", "e1e2"].map(|m| m.parse().unwrap());
+        reward_capture(&mut s.captures, &board, pawn, &[other_pawn], 5);
+        assert_eq!(s.captures.get(&board, pawn), 400);
+        assert_eq!(s.captures.get(&board, other_pawn), -400);
+        // A quiet move has no score here, but the captures before it get the penalty.
+        reward_capture(&mut s.captures, &board, quiet, &[other_pawn], 5);
+        assert_eq!(s.captures.get(&board, quiet), 0);
+        assert!(s.captures.get(&board, other_pawn) < -700);
+        assert_eq!(s.captures.values().filter(|h| **h != 0).count(), 2);
+
+        // The same piece, square and victim, but from another square.
+        let get = |s: &Searcher, fen: &str, mv: &str| {
+            s.captures.get(&fen.parse().unwrap(), mv.parse().unwrap())
+        };
+        assert_eq!(get(&s, "4k3/8/8/3n4/2P5/8/8/4K3 w - - 0 1", "c4d5"), 400);
+        // Another victim, another piece, and the other side.
+        assert_eq!(get(&s, "4k3/8/8/3r4/4P3/8/8/4K3 w - - 0 1", "e4d5"), 0);
+        assert_eq!(get(&s, "4k3/8/8/3n4/8/8/8/3RK3 w - - 0 1", "d1d5"), 0);
+        assert_eq!(get(&s, "4k3/8/4p3/3N4/8/8/8/4K3 b - - 0 1", "e6d5"), 0);
+        // En passant takes a pawn.
+        let board: Position = "4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1".parse().unwrap();
+        reward_capture(&mut s.captures, &board, "e5d6".parse().unwrap(), &[], 5);
+        assert_eq!(get(&s, "4k3/8/3p4/2P5/8/8/8/4K3 w - - 0 1", "c5d6"), 400);
+
+        // Every thread has its own table, and a new game clears them all.
+        assert!(capture_history_is_empty(&mut s.helpers[0]));
+        s.helpers[0].captures.update(&board, "e5d6".parse().unwrap(), 100);
+        s.new_game();
+        assert!(capture_history_is_empty(&mut s) && capture_history_is_empty(&mut s.helpers[0]));
+    }
+
+    #[test]
+    fn capture_history_changes_the_order_only_among_captures() {
+        // The pawn can take a knight or a bishop for nothing, the rook a protected pawn.
+        let board: Position = "4k3/1p6/2p5/1p1n1b2/4P3/8/8/1R2K3 w - - 0 1".parse().unwrap();
+        let [knight, bishop, losing, quiet] =
+            ["e4d5", "e4f5", "b1b5", "e1e2"].map(|m| m.parse().unwrap());
+        assert!(loses_material(&board, losing) && !loses_material(&board, knight));
+        let mut s = Searcher::new(1, Arc::default());
+        let scores = |s: &Searcher| {
+            let mut moves = [knight, bishop, losing, quiet].map(|mv| (0, mv));
+            s.score_moves(&board, &mut moves, None, 0);
+            moves.map(|(score, _)| score)
+        };
+        let [first, second, ..] = scores(&s);
+        assert!(second > first);
+        s.captures.update(&board, knight, 1200);
+        let [first, second, ..] = scores(&s);
+        assert!(first > second);
+        for _ in 0..1000 {
+            s.captures.update(&board, knight, -1200);
+            s.captures.update(&board, losing, 1200);
+            s.history[0][quiet.from.index()][quiet.to.index()] = -3 * HISTORY_MAX;
+        }
+        assert!((-HISTORY_MAX..-16_000).contains(&s.captures.get(&board, knight)));
+        assert!((16_000..=HISTORY_MAX).contains(&s.captures.get(&board, losing)));
+        let [good, _, losing, quiet] = scores(&s);
+        assert!((CAPTURE..HASH_MOVE).contains(&good), "{good}");
+        assert!(losing < quiet, "{losing} {quiet}");
+    }
+
+    #[test]
+    fn searches_learn_which_captures_cause_cutoffs() {
+        // The rook takes a free queen, which beats beta.
+        let board: Position = "4k3/8/8/3q4/8/8/8/3RK3 w - - 0 1".parse().unwrap();
+        let take = "d1d5".parse().unwrap();
+        let mut s = at_depth(1);
+        s.pvs(&board, 1, -INF, 0, 1, true);
+        assert_eq!(s.captures.get(&board, take), history_bonus(1));
+        assert!(s.tried_captures.is_empty());
+        // Without a cutoff, or without one of the moves, nothing is learned.
+        let mut s = at_depth(1);
+        s.pvs(&board, 1, -INF, INF, 1, true);
+        assert!(capture_history_is_empty(&mut s));
+        s.left_out = Some("e1e2".parse().unwrap());
+        s.pvs(&board, 1, -INF, 0, 1, true);
+        assert!(capture_history_is_empty(&mut s));
+        // The king takes a pawn first, but only the quiet mate beats beta.
+        let board: Position = "6k1/5ppp/8/8/8/8/4p3/R3K3 w - - 0 1".parse().unwrap();
+        let mut s = at_depth(1);
+        assert_eq!(s.pvs(&board, 1, -INF, 5000, 1, true), MATE - 2);
+        assert_eq!(s.captures.get(&board, "e1e2".parse().unwrap()), -history_bonus(1));
+        assert!(s.tried_captures.is_empty());
     }
 
     #[test]

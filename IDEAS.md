@@ -303,7 +303,7 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       the search, for each pawn structure, and correct the evaluation by it the next time.
       Every pruning rule uses the evaluation, so they all become more reliable. See
       <https://www.chessprogramming.org/Static_Evaluation_Correction_History>.
-- [ ] **Capture history:** order captures also by how well the same capture did before, and
+- [x] **Capture history:** order captures also by how well the same capture did before, and
       not only by the pieces.
 - [ ] **More from the singular search:** stop at once when several moves beat beta
       (multi-cut), and extend by two plies when the table move is better by far.
