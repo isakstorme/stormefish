@@ -200,7 +200,7 @@ positions from games of Leela Chess Zero, to predict a mix of Leela's score (70%
 the result of the game (30%).
 
 - **Inputs:** 768, one for each piece, colour and square.
-- **Hidden layer:** 512 values (`HIDDEN`), each the sum of the weights of the pieces on the
+- **Hidden layer:** 1024 values (`HIDDEN`), each the sum of the weights of the pieces on the
   board. They exist twice, as seen by White and by Black.
 - **Output:** the hidden values are limited to 0 to 1 and squared (SCReLU), then
   multiplied by the output weights and added up. There are 8 sets of output weights, and

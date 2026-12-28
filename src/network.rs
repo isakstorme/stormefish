@@ -24,10 +24,10 @@ mod chosen {
     macro_rules! network_file { () => { "network.bin" }; }
     /// The number of hidden values, for each side. For a network of another size, change
     /// this and replace the file: see training/README.md.
-    pub const HIDDEN: usize = 512;
+    pub const HIDDEN: usize = 1024;
     /// Converts the output to centipawns. Training used 400, but this network then gives
     /// about twice the scores of the first ones, for which the search has its margins.
-    pub const SCALE: i64 = 190;
+    pub const SCALE: i64 = 180;
 }
 #[cfg(feature = "own-games")]
 #[macro_use]
@@ -81,7 +81,7 @@ static NETWORK: Network = unsafe { std::mem::transmute(*include_bytes!(network_f
 impl Network {
     /// The score for the side to move, before `SCALE`, from the hidden values as seen by
     /// White and by Black.
-    fn unscaled_score(&self, [white, black]: &[Values; 2], board: &Position) -> i32 {
+    fn unscaled_score(&self, [white, black]: &[Values; 2], board: &Position) -> i64 {
         let chosen = output_for(board.occupied().len());
         let weights = &self.outputs[chosen];
         let sum = match board.side_to_move() {
@@ -89,7 +89,7 @@ impl Network {
             Color::Black => output(black, white, weights),
         };
         // Squaring multiplied by QA twice, so divide by it once here.
-        sum / QA + self.output_biases[chosen] as i32
+        sum / QA as i64 + self.output_biases[chosen] as i64
     }
 }
 
@@ -161,7 +161,7 @@ impl Evaluator {
     pub fn evaluate(&mut self, board: &Position, ply: usize) -> i32 {
         self.update(board, ply);
         let score = NETWORK.unscaled_score(&self.plies[ply].values, board);
-        let score = score as i64 * SCALE / (QA * QB) as i64;
+        let score = score * SCALE / (QA * QB) as i64;
         score.clamp(-MAX_SCORE, MAX_SCORE) as i32
     }
 
@@ -252,8 +252,8 @@ fast! {
 }
 
 /// Limits each hidden value to 0..=QA, squares it and multiplies by its weight. The
-/// test `numbers_stay_in_range` checks that the total fits in an i32.
-fn output(us: &Values, them: &Values, weights: &[Values; 2]) -> i32 {
+/// test `numbers_stay_in_range` checks that the total of each side fits in an i32.
+fn output(us: &Values, them: &Values, weights: &[Values; 2]) -> i64 {
     #[cfg(target_arch = "x86_64")]
     if is_x86_feature_detected!("avx2") {
         // Safety: the processor has AVX2.
@@ -262,27 +262,30 @@ fn output(us: &Values, them: &Values, weights: &[Values; 2]) -> i32 {
     output_plain(us, them, weights)
 }
 
-fn output_plain(us: &Values, them: &Values, weights: &[Values; 2]) -> i32 {
-    let mut sum = 0;
+fn output_plain(us: &Values, them: &Values, weights: &[Values; 2]) -> i64 {
+    let mut total = 0;
     for (values, weights) in [us, them].into_iter().zip(weights) {
+        let mut sum = 0;
         for i in 0..HIDDEN {
             let value = values[i].clamp(0, QA as i16);
             // At most 255 * 127, so it fits in an i16, which is faster.
             sum += (value * weights[i]) as i32 * value as i32;
         }
+        total += sum as i64;
     }
-    sum
+    total
 }
 
 /// The same as `output_plain`, for which the compiler handles only 8 numbers at a time.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
-fn output_avx2(us: &Values, them: &Values, weights: &[Values; 2]) -> i32 {
+fn output_avx2(us: &Values, them: &Values, weights: &[Values; 2]) -> i64 {
     use std::arch::x86_64::*;
     let zero = _mm256_setzero_si256();
     let one = _mm256_set1_epi16(QA as i16);
-    let mut sums = zero;
+    let mut total = 0;
     for (values, weights) in [us, them].into_iter().zip(weights) {
+        let mut sums = zero;
         for (values, weights) in values.as_chunks::<16>().0.iter().zip(weights.as_chunks::<16>().0) {
             // Safety: both are 16 numbers of 2 bytes, and need no alignment.
             let (values, weights) = unsafe {
@@ -293,10 +296,11 @@ fn output_avx2(us: &Values, them: &Values, weights: &[Values; 2]) -> i32 {
             // Multiplies again, and adds the results in pairs.
             sums = _mm256_add_epi32(sums, _mm256_madd_epi16(products, values));
         }
+        // Safety: any bytes are valid numbers.
+        let sums: [i32; 8] = unsafe { std::mem::transmute(sums) };
+        total += sums.iter().sum::<i32>() as i64;
     }
-    // Safety: any bytes are valid numbers.
-    let sums: [i32; 8] = unsafe { std::mem::transmute(sums) };
-    sums.iter().sum()
+    total
 }
 
 #[cfg(test)]
@@ -347,12 +351,12 @@ mod tests {
     #[test]
     fn known_scores() {
         for (fen, normal, own_games) in [
-            ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 46, 51),
-            ("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 1637, 1421),
-            ("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1", -1545, -1313),
-            ("r4rk1/pp3ppp/2n5/3p4/3P4/2N5/PP3PPP/R4RK1 w - - 0 1", 22, 36),
-            ("4k3/pp3p2/4r3/8/8/4R3/PP3P2/4K1N1 b - - 0 1", -619, -487),
-            ("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1", 65, 373),
+            ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 38, 51),
+            ("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 1661, 1421),
+            ("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1", -1582, -1313),
+            ("r4rk1/pp3ppp/2n5/3p4/3P4/2N5/PP3PPP/R4RK1 w - - 0 1", 17, 36),
+            ("4k3/pp3p2/4r3/8/8/4R3/PP3P2/4K1N1 b - - 0 1", -588, -487),
+            ("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1", 80, 373),
         ] {
             let score = if cfg!(feature = "own-games") { own_games } else { normal };
             assert_eq!(Evaluator::new(0).evaluate(&fen.parse().unwrap(), 0), score, "{fen}");
@@ -443,7 +447,7 @@ mod tests {
     #[test]
     fn numbers_stay_in_range() {
         // The output weights allow the short multiplication in `output`.
-        for weights in NETWORK.outputs.iter().map(|weights| weights.as_flattened()) {
+        for weights in NETWORK.outputs.as_flattened() {
             assert!(weights.iter().all(|w| (-127..=127).contains(w)));
             // The sum is largest if the values are QA where the weight is positive and 0
             // elsewhere, and smallest the other way around. Any part of it is in between.
