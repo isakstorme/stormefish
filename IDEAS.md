@@ -175,7 +175,8 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
         has its own weights for the king standing there. Mirroring the board when the
         king is on one half saves half of the weights. This needs many more positions,
         and the hidden values must be computed again when the king changes area. See
-        <https://www.chessprogramming.org/NNUE>.
+        <https://www.chessprogramming.org/NNUE>. The engine and the trainer can do it since
+        2026-12-28 (6 areas, `src/king_buckets.rs`); a network must still be trained.
       - *Attacks:* also tell the network which piece attacks or defends which. A larger
         step, and slower to update. Cinder measured +33 Elo at 40+0.4 for it
         (<https://github.com/brunocodutra/cinder/pull/1158>).

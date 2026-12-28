@@ -4,28 +4,33 @@
 use std::fs;
 use std::io;
 
-use bullet::game::outputs::OutputBuckets;
+use bullet::game::{inputs::SparseInputType, outputs::OutputBuckets};
 use bulletformat::{BulletFormat, ChessBoard};
 
+use crate::inputs::{self, Inputs};
 use crate::{ChooseOutput, OUTPUTS, QA, QB, RESULT_SHARE, SCALE, data};
 
 /// Positions to measure, at most, from each set.
 const SAMPLE: usize = 1_000_000;
 
 /// Positions whose scores are compared with those of the engine.
-const KNOWN: [&str; 6] = [
+const KNOWN: [&str; 8] = [
     "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
     "rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
     "rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1",
     "r4rk1/pp3ppp/2n5/3p4/3P4/2N5/PP3PPP/R4RK1 w - - 0 1",
     "4k3/pp3p2/4r3/8/8/4R3/PP3P2/4K1N1 b - - 0 1",
     "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1",
+    // With those above, the kings are in all areas of src/king_buckets.rs.
+    "2k4r/ppp5/8/8/8/8/1K3PPP/R7 w - - 0 1",
+    "8/5k2/3p4/8/3K4/4P3/8/8 b - - 0 1",
 ];
 
 /// quantised.bin: whole numbers of 2 bytes, lowest first. `hidden` weights for each
-/// of the 768 inputs, `hidden` biases, 2 * `hidden` weights for each output, and a bias for
-/// each output. There are 8 outputs, or only one in the older networks.
+/// of the 768 inputs of each king bucket, `hidden` biases, 2 * `hidden` weights for each
+/// output, and a bias for each output. There are 8 outputs, or only one in the older networks.
 pub struct Network {
+    inputs: Inputs,
     hidden: usize,
     outputs: usize,
     pub values: Vec<i16>,
@@ -36,19 +41,25 @@ impl Network {
         Network::parse(&fs::read(file)?).ok_or_else(|| io::Error::other(format!("{file}: not a network")))
     }
 
-    /// The size of the file tells the number of hidden neurons and of outputs.
+    /// The size of the file tells the number of king buckets, hidden neurons and outputs.
     pub fn parse(bytes: &[u8]) -> Option<Network> {
-        [OUTPUTS, 1].into_iter().find_map(|outputs| {
-            let hidden = (bytes.len() / 2).checked_sub(outputs)? / (769 + 2 * outputs);
-            let size = (769 + 2 * outputs) * hidden + outputs;
+        let sizes = [(1, OUTPUTS), (1, 1), (inputs::COUNT, OUTPUTS), (inputs::COUNT, 1)];
+        sizes.into_iter().find_map(|(buckets, outputs)| {
+            let for_each_hidden = 768 * buckets + 1 + 2 * outputs;
+            let hidden = (bytes.len() / 2).checked_sub(outputs)? / for_each_hidden;
+            let size = for_each_hidden * hidden + outputs;
             // bullet fills the file up to a multiple of 64 bytes. The engine needs a multiple
-            // of 128 hidden neurons, for which no real file fits both numbers of outputs.
+            // of 128 hidden neurons, for which no real file fits two of these.
             if hidden == 0 || hidden % 128 != 0 || bytes.len() != (2 * size).next_multiple_of(64) {
                 return None;
             }
             let values = bytes.as_chunks::<2>().0[..size].iter().map(|b| i16::from_le_bytes(*b)).collect();
-            Some(Network { hidden, outputs, values })
+            Some(Network { inputs: Inputs::new(buckets), hidden, outputs, values })
         })
+    }
+
+    fn size(&self) -> String {
+        format!("king buckets: {}, {} hidden neurons, outputs: {}", self.inputs.buckets(), self.hidden, self.outputs)
     }
 
     fn to_bytes(&self) -> Vec<u8> {
@@ -62,10 +73,10 @@ impl Network {
         if self.outputs != 1 {
             return None;
         }
-        let (before, output) = self.values.split_at(769 * self.hidden);
+        let (before, output) = self.values.split_at((self.inputs.num_inputs() + 1) * self.hidden);
         let (weights, bias) = output.split_at(2 * self.hidden);
         let values = [before, &weights.repeat(OUTPUTS), &bias.repeat(OUTPUTS)].concat();
-        Some(Network { hidden: self.hidden, outputs: OUTPUTS, values })
+        Some(Network { outputs: OUTPUTS, values, ..*self })
     }
 
     /// The score for the side to move, on the scale of the training.
@@ -80,21 +91,18 @@ impl Network {
 
     pub fn unscaled_score(&self, board: &ChessBoard) -> i32 {
         let chosen = if self.outputs == 1 { 0 } else { ChooseOutput::default().bucket(board) as usize };
-        let (inputs, rest) = self.values.split_at(768 * self.hidden);
+        let (inputs, rest) = self.values.split_at(self.inputs.num_inputs() * self.hidden);
         let (biases, rest) = rest.split_at(self.hidden);
         let (weights, output_biases) = rest.split_at(2 * self.hidden * self.outputs);
         let weights = &weights[2 * self.hidden * chosen..][..2 * self.hidden];
         let mut hidden = [biases.to_vec(), biases.to_vec()];
-        for (piece, square) in *board {
-            let (theirs, kind, square) = ((piece >> 3) as usize, (piece & 7) as usize, square as usize);
-            for (side, values) in hidden.iter_mut().enumerate() {
-                let turned = if side == 0 { square } else { square ^ 56 };
-                let input = 384 * (theirs ^ side) + 64 * kind + turned;
+        self.inputs.map_features(board, |own, theirs| {
+            for (values, input) in hidden.iter_mut().zip([own, theirs]) {
                 for (value, weight) in values.iter_mut().zip(&inputs[input * self.hidden..]) {
                     *value += weight;
                 }
             }
-        }
+        });
         let sum: i64 = hidden.iter().flatten().zip(weights).map(|(&value, &weight)| {
             let value = value.clamp(0, QA) as i64;
             value * value * weight as i64
@@ -136,8 +144,7 @@ pub fn evaluate(folder: &str, networks: &[&str]) -> io::Result<()> {
     println!("  {:.5}  {:.5}  always equal", error(&train, |_| 0), error(&test, |_| 0));
     for file in networks {
         let network = Network::read(file)?;
-        let (hidden, outputs) = (network.hidden, network.outputs);
-        println!("  {:.5}  {:.5}  {file} ({hidden} hidden neurons, outputs: {outputs})", error(&train, |b| network.score(b)), error(&test, |b| network.score(b)));
+        println!("  {:.5}  {:.5}  {file} ({})", error(&train, |b| network.score(b)), error(&test, |b| network.score(b)), network.size());
     }
     Ok(())
 }
@@ -146,7 +153,7 @@ pub fn evaluate(folder: &str, networks: &[&str]) -> io::Result<()> {
 /// `SCALE` is this one.
 pub fn scores(file: &str, scale: i32) -> io::Result<()> {
     let network = Network::read(file)?;
-    println!("Scores of {file} ({} hidden neurons, outputs: {}), scale {scale}:", network.hidden, network.outputs);
+    println!("Scores of {file} ({}), scale {scale}:", network.size());
     for fen in KNOWN {
         println!("            (\"{fen}\", {}),", network.scaled_score(&format!("{fen} | 0 | 0.5").parse().unwrap(), scale));
     }
@@ -162,15 +169,15 @@ pub fn copy_output(old: &str, new: &str) -> io::Result<()> {
     fs::write(new, network.to_bytes())
 }
 
-/// The numbers of a made-up network whose 8 outputs differ. The engine's test `made_up_network`
-/// has the same network and scores.
+/// The numbers of a made-up network whose king buckets and outputs differ. The engine's test
+/// `made_up_network` has the same network and scores.
 #[cfg(test)]
-pub fn made_up(hidden: usize) -> Vec<i16> {
+pub fn made_up(hidden: usize, buckets: usize) -> Vec<i16> {
     let row = |weight: &dyn Fn(usize) -> usize, middle: i16| -> Vec<i16> {
         (0..hidden).map(|i| if i < 128 { weight(i) as i16 - middle } else { 0 }).collect()
     };
     let mut values = Vec::new();
-    for input in 0..768 {
+    for input in 0..768 * buckets {
         values.extend(row(&|i| (input * 7 + i * 13) % 61, 30));
     }
     values.extend(row(&|i| i * 5 % 101, 0));
@@ -183,22 +190,31 @@ pub fn made_up(hidden: usize) -> Vec<i16> {
     values
 }
 
-/// Its scores before they are scaled, for positions that use different outputs.
+/// Its scores before they are scaled, for positions that use different outputs and buckets.
 #[cfg(test)]
-pub const MADE_UP_SCORES: [(&str, i32); 8] = [
-    ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", -5575),
-    ("r1bqkb1r/pppp1ppp/2n5/8/4n3/5N2/PPP2PPP/RNBQKB1R w KQkq - 0 1", 4673),
-    ("r1bq1rk1/ppp2ppp/8/3p4/3P4/8/PPP2PPP/R1BQ1RK1 b - - 0 1", 11500),
-    ("r4rk1/pp3ppp/2n5/3p4/3P4/2N5/PP3PPP/R4RK1 w - - 0 1", -10795),
-    ("4r1k1/pp3ppp/8/3p4/3P4/8/PP3PPP/4R1K1 b - - 0 1", 23837),
-    ("4k3/pp3p2/4r3/8/8/4R3/PP3P2/4K1N1 b - - 0 1", -9466),
-    ("4k3/p4r2/8/8/8/8/P4R2/4K3 w - - 0 1", 6317),
-    ("4k3/8/8/8/8/8/4P3/4K3 b - - 0 1", 1106),
-];
+pub fn made_up_scores(buckets: usize) -> [(&'static str, i32); 10] {
+    [
+        ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", -5575, 26247),
+        ("r1bqkb1r/pppp1ppp/2n5/8/4n3/5N2/PPP2PPP/RNBQKB1R w KQkq - 0 1", 4673, -8874),
+        ("r1bq1rk1/ppp2ppp/8/3p4/3P4/8/PPP2PPP/R1BQ1RK1 b - - 0 1", 11500, 7547),
+        ("r4rk1/pp3ppp/2n5/3p4/3P4/2N5/PP3PPP/R4RK1 w - - 0 1", -10795, 1878),
+        ("4r1k1/pp3ppp/8/3p4/3P4/8/PP3PPP/4R1K1 b - - 0 1", 23837, 6263),
+        ("4k3/pp3p2/4r3/8/8/4R3/PP3P2/4K1N1 b - - 0 1", -9466, 2602),
+        ("4k3/p4r2/8/8/8/8/P4R2/4K3 w - - 0 1", 6317, 2317),
+        ("4k3/8/8/8/8/8/4P3/4K3 b - - 0 1", 1106, -6047),
+        ("2k4r/ppp5/8/8/8/8/1K3PPP/R7 w - - 0 1", -14842, 1122),
+        ("8/5k2/3p4/8/3K4/4P3/8/8 b - - 0 1", 1526, -4480),
+    ]
+    .map(|(fen, one, several)| (fen, if buckets == 1 { one } else { several }))
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Hidden neurons and king buckets.
+    const SIZES: [(usize, usize); 6] =
+        [(128, 1), (256, 1), (1024, 1), (128, inputs::COUNT), (256, inputs::COUNT), (1024, inputs::COUNT)];
 
     fn board(fen: &str) -> ChessBoard {
         format!("{fen} | 0 | 0.5").parse().unwrap()
@@ -220,12 +236,13 @@ mod tests {
 
     #[test]
     fn made_up_network() {
-        for hidden in [128, 256, 512] {
-            let network = Network { hidden, outputs: OUTPUTS, values: made_up(hidden) };
+        for (hidden, buckets) in SIZES {
+            let values = made_up(hidden, buckets);
+            let network = Network { inputs: Inputs::new(buckets), hidden, outputs: OUTPUTS, values };
             let network = Network::parse(&network.to_bytes()).unwrap();
-            assert_eq!((network.hidden, network.outputs), (hidden, OUTPUTS));
+            assert_eq!((network.hidden, network.inputs.buckets(), network.outputs), (hidden, buckets, OUTPUTS));
             assert!(network.with_copied_output().is_none());
-            for (fen, score) in MADE_UP_SCORES {
+            for (fen, score) in made_up_scores(buckets) {
                 assert_eq!(network.unscaled_score(&board(fen)), score, "{fen}");
             }
         }
@@ -233,15 +250,15 @@ mod tests {
 
     #[test]
     fn copied_outputs_give_the_same_scores() {
-        for hidden in [128, 256, 512] {
-            let mut values = made_up(hidden);
-            values.truncate(771 * hidden + 1);
-            let old = Network { hidden, outputs: 1, values };
+        for (hidden, buckets) in SIZES {
+            let mut values = made_up(hidden, buckets);
+            values.truncate((768 * buckets + 3) * hidden + 1);
+            let old = Network { inputs: Inputs::new(buckets), hidden, outputs: 1, values };
             let old = Network::parse(&old.to_bytes()).unwrap();
-            assert_eq!((old.hidden, old.outputs), (hidden, 1));
+            assert_eq!((old.hidden, old.inputs.buckets(), old.outputs), (hidden, buckets, 1));
             let new = Network::parse(&old.with_copied_output().unwrap().to_bytes()).unwrap();
-            assert_eq!((new.hidden, new.outputs), (hidden, OUTPUTS));
-            for (fen, _) in MADE_UP_SCORES {
+            assert_eq!((new.hidden, new.inputs.buckets(), new.outputs), (hidden, buckets, OUTPUTS));
+            for (fen, _) in made_up_scores(buckets) {
                 assert_eq!(new.unscaled_score(&board(fen)), old.unscaled_score(&board(fen)), "{fen}");
             }
         }

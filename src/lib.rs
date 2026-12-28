@@ -2,6 +2,7 @@ pub mod attacks;
 pub mod bench;
 pub mod bitboard;
 pub mod eval;
+mod king_buckets;
 pub mod movegen;
 pub mod network;
 pub mod perft;

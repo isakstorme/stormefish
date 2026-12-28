@@ -45,6 +45,15 @@ HIDDEN=512 training/train.sh second /kaggle/working 30 games-seed*.bin
 each. Without `HIDDEN`, the size is 128. The learning rate falls from `FIRST_RATE` (0.001)
 to `LAST_RATE` (0.00001), which are set in the same way.
 
+`KING_BUCKETS=yes` trains a network with [king buckets](#the-network); without it, the network
+has none. It is set in the same way, also with `leela`:
+
+```
+KING_BUCKETS=yes HIDDEN=1024 training/train.sh leela-kings /kaggle/working 120 leela
+```
+
+It is not part of the name, so choose one that tells it, as here.
+
 The size becomes part of the name: the network of the second command is
 `/kaggle/working/second-256/second-256.bin`. The script stops if that folder, or a
 checkpoint with that name, already exists. Every new network has [8 outputs](#the-network).
@@ -108,8 +117,9 @@ release (not legal advice):
    network with 8 outputs: [convert](#the-network) an older one first. One trained only on
    Stormefish's own games goes to `src/network-own-games.bin`, for the build with
    `--features own-games`.
-2. In `src/network.rs`, next to the name of the file, set `HIDDEN` to its size and `SCALE`
-   to the size its scores should have. If the size is wrong, the engine does not compile,
+2. In `src/network.rs`, next to the name of the file, set `HIDDEN` to its size, `BUCKETS` to
+   `crate::king_buckets::COUNT` if it was trained with king buckets and otherwise to 1, and
+   `SCALE` to the size its scores should have. If the size is wrong, the engine does not compile,
    and says so. 400 is the scale of the training. The normal network uses 180, because
    those trained on Leela's games give about twice the scores.
 3. Replace the scores in the test `known_scores` in `src/network.rs` with those that
@@ -125,7 +135,9 @@ release (not legal advice):
 
 A larger network makes the engine slower, so a lower error does not mean that it plays
 better. On a laptop, compared with 128, the engine searched about 2 to 6% fewer positions
-per second with 256, and about 20% fewer with 512. 1024 costs up to another 20%.
+per second with 256, and about 20% fewer with 512. 1024 costs up to another 20%. With 6 king
+buckets, 1024 searched about 10% fewer positions per second than without, measured with the
+weights of the present network copied for each area.
 
 ## The network
 
@@ -133,6 +145,22 @@ per second with 256, and about 20% fewer with 512. 1024 costs up to another 20%.
 to king; a1 to h8), seen from both sides, with the board turned for Black. The side
 to move comes first. `trainer/src/network.rs` shows how to read `quantised.bin` and
 compute the score.
+
+With king buckets, there are 768 inputs for each area of the board where the own king can
+stand, so (768 x 6 -> 1024)x2 -> 8 with the 6 areas in `src/king_buckets.rs`. The engine and the
+trainer both use that file. If the own king is on files e to h, the board is mirrored first.
+Mirroring belongs to the king buckets: a network without them sees the board as it is.
+
+In training, each input weight is the sum of one for its area and one that all areas share, so
+that the rare areas learn from the others too (a factoriser). The file has only the sums. Each
+part is limited to 0.99 instead of 1.98, so the sums are not larger than without king buckets,
+and the hidden values fit in an i16 with every network trained this way. A network with 1024
+hidden values and 6 areas takes 9.5 MB instead of 1.6.
+
+To try other areas, change the table in `src/king_buckets.rs` before the training. All networks
+with king buckets must then be trained again, in both builds. If only the borders moved, the
+size of the file does not tell, and the test `known_scores` only if a king of its positions
+stands in another area now. The two tests `made_up_network` print the new scores of the made-up network, which must be equal.
 
 Only one of the 8 outputs is used for a position, so that the network can judge openings and
 endgames differently. The number of pieces on the board, with kings and pawns, chooses it:

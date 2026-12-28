@@ -417,6 +417,7 @@ This uses every thread and makes about 3 million positions an hour on a laptop w
 | `src/time.rs` | Time management: how long to think |
 | `src/tt.rs` | Transposition table |
 | `src/network.rs` | Position evaluation with a neural network |
+| `src/king_buckets.rs` | Areas of the king, for networks that have weights for each |
 | `src/network.bin` | The network's weights |
 | `src/network-own-games.bin` | The same for the build with `--features own-games` |
 | `src/eval.rs` | The hand-written evaluation used before, and piece values |

@@ -3,18 +3,22 @@
 //!
 //!   trainer prepare <folder> <games.bin>...     mix the positions, keep some games apart
 //!   trainer prepare-leela <folder> < <file>      the same for a binpack file of Leela's games
-//!   trainer train <folder> <name> <hidden> <superbatches> <first rate> <last rate>
+//!   trainer train <folder> <name> <hidden> <king buckets: yes|no> <superbatches> <first rate> <last rate>
 //!   trainer evaluate <folder> <quantised.bin>...  the error on both sets
 //!   trainer scores <quantised.bin> [scale=400]    for the test in src/network.rs
 //!   trainer copy-output <old.bin> <new.bin>       makes 8 equal outputs from one
 
 mod data;
+mod inputs;
 mod leela;
 mod network;
 
 use bullet::{
-    game::{inputs::Chess768, outputs::MaterialCount},
-    nn::optimiser::{AdamW, AdamWOptimiser},
+    game::{inputs::SparseInputType, outputs::MaterialCount},
+    nn::{
+        InitSettings, Shape,
+        optimiser::{AdamW, AdamWOptimiser, AdamWParams},
+    },
     trainer::{
         save::SavedFormat,
         schedule::{TrainingSchedule, TrainingSteps, lr, wdl},
@@ -22,6 +26,7 @@ use bullet::{
     },
     value::{ValueTrainer, ValueTrainerBuilder, loader::DirectSequentialDataLoader},
 };
+use inputs::Inputs;
 
 // The settings that are the same for every training. The others are arguments, with their
 // defaults in train.sh. Write both in the log in training/README.md.
@@ -40,18 +45,29 @@ const QB: i16 = 64;
 /// 6 to 9 the second, and so on, and 30 to 32 the last. The engine has the same rule.
 const OUTPUTS: usize = 8;
 type ChooseOutput = MaterialCount<OUTPUTS>;
+/// The weights stay between plus and minus this, which is bullet's own limit. The engine's
+/// test `numbers_stay_in_range` needs it: 63 weights and a bias must fit in an i16.
+const MAX_WEIGHT: f32 = 1.98;
 
 const USAGE: &str = "usage: trainer prepare <folder> <games.bin>...
        trainer prepare-leela <folder> < <file.binpack>
-       trainer train <folder> <name> <hidden> <superbatches> <first rate> <last rate>
+       trainer train <folder> <name> <hidden> <king buckets: yes|no> <superbatches> <first rate> <last rate>
        trainer evaluate <folder> <quantised.bin>...
        trainer scores <quantised.bin> [scale=400]
        trainer copy-output <old.bin> <new.bin>";
 
 /// How the weights are written to quantised.bin, which src/network.rs in the engine reads.
-fn save_format() -> [SavedFormat; 4] {
+fn save_format(buckets: usize) -> [SavedFormat; 4] {
+    let inputs = SavedFormat::id("l0w").transform(move |weights, own| {
+        if buckets == 1 {
+            return own;
+        }
+        // The engine needs only the sums.
+        let shared = weights.get("shared").values.f32().repeat(buckets);
+        own.iter().zip(shared).map(|(own, shared)| own + shared).collect()
+    });
     [
-        SavedFormat::id("l0w").round().quantise::<i16>(QA),
+        inputs.round().quantise::<i16>(QA),
         SavedFormat::id("l0b").round().quantise::<i16>(QA),
         // Without `transpose`, the weights of the 8 outputs would be mixed. This way, those
         // of each output are next to each other, so the engine reads only the ones it needs.
@@ -61,34 +77,50 @@ fn save_format() -> [SavedFormat; 4] {
 }
 
 /// A new network with `hidden` neurons in the hidden layer, for each side.
-fn new_trainer(hidden: usize) -> ValueTrainer<AdamWOptimiser, Chess768, ChooseOutput> {
-    ValueTrainerBuilder::default()
+///
+/// With king buckets, each input weight is the sum of one for its bucket and one that all
+/// buckets share. So a bucket that is rare in the data also learns from the others. This is
+/// known as a factoriser, and comes from bullet's example `3_input_buckets.rs`.
+fn new_trainer(hidden: usize, inputs: Inputs) -> ValueTrainer<AdamWOptimiser, Inputs, ChooseOutput> {
+    let buckets = inputs.buckets();
+    let mut trainer = ValueTrainerBuilder::default()
         .dual_perspective()
         .optimiser(AdamW)
-        .inputs(Chess768)
+        .inputs(inputs)
         .output_buckets(ChooseOutput::default())
-        .save_format(&save_format())
+        .save_format(&save_format(buckets))
         .loss_fn(|output, target| output.sigmoid().squared_error(target))
-        // (768 -> hidden)x2 -> OUTPUTS
+        // (768 x buckets -> hidden)x2 -> OUTPUTS
         .build(|builder, own_inputs, their_inputs, chosen| {
-            let l0 = builder.new_affine("l0", 768, hidden);
+            let mut l0 = builder.new_affine("l0", 768 * buckets, hidden);
+            if buckets > 1 {
+                let shared = builder.new_weights("shared", Shape::new(hidden, 768), InitSettings::Zeroed);
+                l0.weights = l0.weights + shared.repeat(buckets);
+            }
             let l1 = builder.new_affine("l1", 2 * hidden, OUTPUTS);
             let own = l0.forward(own_inputs).screlu();
             let theirs = l0.forward(their_inputs).screlu();
             l1.forward(own.concat(theirs)).select(chosen)
-        })
+        });
+    if buckets > 1 {
+        let half = MAX_WEIGHT / 2.0;
+        let half = AdamWParams { max_weight: half, min_weight: -half, ..Default::default() };
+        trainer.optimiser.set_params_for_weight("l0w", half);
+        trainer.optimiser.set_params_for_weight("shared", half);
+    }
+    trainer
 }
 
 /// Trains a network with `hidden` neurons in the hidden layer, for each side. The learning
 /// rate falls from the first to the second of `rates`. The checkpoints are in
 /// checkpoints/<name>-<hidden>-<superbatch>. `prepare` or `prepare-leela` made the folder.
-fn train(folder: &str, name: &str, hidden: usize, superbatches: usize, rates: (f32, f32)) {
+fn train(folder: &str, name: &str, hidden: usize, inputs: Inputs, superbatches: usize, rates: (f32, f32)) {
     let net_id = format!("{name}-{hidden}");
     println!(
-        "Training {net_id}: (768 -> {hidden})x2 -> {OUTPUTS}, {superbatches} superbatches, learning rate {} to {}",
-        rates.0, rates.1
+        "Training {net_id}: ({} -> {hidden})x2 -> {OUTPUTS}, {superbatches} superbatches, learning rate {} to {}",
+        inputs.shorthand(), rates.0, rates.1
     );
-    let mut trainer = new_trainer(hidden);
+    let mut trainer = new_trainer(hidden, inputs);
     let from_leela = std::path::Path::new(&leela::train_file(folder)).exists();
     let schedule = TrainingSchedule {
         net_id,
@@ -123,9 +155,10 @@ fn main() -> std::io::Result<()> {
     match args.as_slice() {
         ["prepare", folder, files @ ..] if !files.is_empty() => data::prepare(folder, files),
         ["prepare-leela", folder] => leela::prepare(folder, std::io::stdin().lock()),
-        ["train", folder, name, hidden, superbatches, first, last] => {
+        ["train", folder, name, hidden, buckets @ ("yes" | "no"), superbatches, first, last] => {
+            let inputs = Inputs::new(if *buckets == "yes" { inputs::COUNT } else { 1 });
             let rates = (first.parse().expect(USAGE), last.parse().expect(USAGE));
-            Ok(train(folder, name, hidden.parse().expect(USAGE), superbatches.parse().expect(USAGE), rates))
+            Ok(train(folder, name, hidden.parse().expect(USAGE), inputs, superbatches.parse().expect(USAGE), rates))
         }
         ["evaluate", folder, networks @ ..] if !networks.is_empty() => network::evaluate(folder, networks),
         ["scores", network] => network::scores(network, SCALE),
@@ -139,7 +172,7 @@ fn main() -> std::io::Result<()> {
 mod tests {
     use std::collections::BTreeMap;
 
-    use bullet::game::{inputs::SparseInputType, outputs::OutputBuckets};
+    use bullet::game::outputs::OutputBuckets;
     use bullet_compiler::tensor::TValue;
     use bulletformat::ChessBoard;
 
@@ -149,26 +182,41 @@ mod tests {
     /// compute the first without a graphics card, but not train.
     #[test]
     fn training_and_file_give_the_same_scores() {
+        for buckets in [1, inputs::COUNT] {
+            compare_training_and_file(buckets);
+        }
+    }
+
+    fn compare_training_and_file(buckets: usize) {
         let hidden = 128;
-        let made_up = network::made_up(hidden);
-        let trainer = new_trainer(hidden);
+        let inputs = Inputs::new(buckets);
+        let made_up = network::made_up(hidden, buckets);
+        let trainer = new_trainer(hidden, inputs);
         let mut weights = trainer.optimiser.cpu_weights().unwrap().clone();
         let numbers = |from: usize, len: usize, one: f32| -> Vec<f32> {
             made_up[from..from + len].iter().map(|&n| n as f32 / one).collect()
         };
         // bullet has the weights of all outputs for the first hidden value, then for the
         // second, and so on.
-        let by_output = numbers(769 * hidden, OUTPUTS * 2 * hidden, QB as f32);
+        let before_outputs = (768 * buckets + 1) * hidden;
+        let by_output = numbers(before_outputs, OUTPUTS * 2 * hidden, QB as f32);
         let mixed = (0..by_output.len()).map(|i| by_output[i % OUTPUTS * 2 * hidden + i / OUTPUTS]).collect();
+        let mut own = numbers(0, 768 * buckets * hidden, QA as f32);
+        if buckets > 1 {
+            // Any shared weights, which the others make up for.
+            let shared: Vec<f32> = (0..768 * hidden).map(|i| (i % 23) as f32 / QA as f32).collect();
+            own.iter_mut().zip(shared.repeat(buckets)).for_each(|(own, shared)| *own -= shared);
+            assert!(weights.set("shared", TValue::F32(shared)));
+        }
         for (name, values) in [
-            ("l0w", numbers(0, 768 * hidden, QA as f32)),
-            ("l0b", numbers(768 * hidden, hidden, QA as f32)),
+            ("l0w", own),
+            ("l0b", numbers(before_outputs - hidden, hidden, QA as f32)),
             ("l1w", mixed),
-            ("l1b", numbers((769 + 2 * OUTPUTS) * hidden, OUTPUTS, QA as f32 * QB as f32)),
+            ("l1b", numbers(before_outputs + 2 * OUTPUTS * hidden, OUTPUTS, QA as f32 * QB as f32)),
         ] {
             assert!(weights.set(name, TValue::F32(values)), "{name}");
         }
-        let file = weights.to_quantised_buffer(&save_format(), true).unwrap();
+        let file = weights.to_quantised_buffer(&save_format(buckets), true).unwrap();
         let file = network::Network::parse(&file).unwrap();
         assert_eq!(file.values, made_up);
 
@@ -176,11 +224,11 @@ mod tests {
         let (mut graph, nodes) = definition.ir().lower(1).unwrap();
         let output = nodes[&definition.outputs()[0].0];
         graph.register_output(output);
-        for (fen, score) in network::MADE_UP_SCORES {
+        for (fen, score) in network::made_up_scores(buckets) {
             let board: ChessBoard = format!("{fen} | 0 | 0.5").parse().unwrap();
             let (mut own, mut theirs) = (vec![-1; 32], vec![-1; 32]);
             let mut i = 0;
-            Chess768.map_features(&board, |for_us, for_them| {
+            inputs.map_features(&board, |for_us, for_them| {
                 (own[i], theirs[i]) = (for_us as i32, for_them as i32);
                 i += 1;
             });
