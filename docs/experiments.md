@@ -50,7 +50,8 @@ Largest possible gain first:
 | 2026-12-28 | `leela-long` with 1024 instead of 512 hidden values, against `leela-long`: more accurate, but slower | -10 to +30 | Training | |
 | 2026-12-28 | 8 outputs chosen by the number of pieces (`output-buckets`), with new networks for both builds | +5 to +25 | Written and merged with the present networks, whose one output is copied 8 times (same nodes). Training waits for Kaggle | |
 | 2026-12-28 | The normal build against the `own-games` build, only to know the difference | +120 to +220 | **+167 (+151 to +184)**, 1,008 games | Only for information |
-| 2026-12-28 | Correction history also by the pieces other than pawns of each side, and learning faster (`correction-history-2`, first commit) | +3 to +12 | Quick test: +10 (-3 to +23), 1,008 games. Full test running | |
+| 2026-12-28 | Correction history also by the pieces other than pawns of each side, and learning faster (`correction-history-2`, first commit) | +3 to +12 | Quick test: +10 (-3 to +23), 1,008 games. **Full test: +9 (+3 to +14)**, 4,032 games, won (LLR 4.30) | Being reviewed. A table by only the last move was dropped before a match: it made balanced positions worse |
+| 2026-12-28 | Correction history also by the last two moves (`correction-history-2`, second commit), against the first commit | -3 to +6 | Quick test queued | |
 
 ## Merged without a match
 
