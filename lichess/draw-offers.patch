@@ -1,0 +1,38 @@
+Stormefish's rule for draw offers. scripts/run_bot.sh applies this to the lichess-bot
+checkout when it is not applied yet.
+
+- Accept a draw that the opponent offers when the tablebase says the position is drawn,
+  and Stormefish has no more material than the opponent, or less than 10 seconds left.
+  With more material and time, it plays on, since the opponent may still go wrong.
+  Stormefish never offers a draw itself.
+
+diff --git a/lib/engine_wrapper.py b/lib/engine_wrapper.py
+index e8fb957..c66d9d4 100644
+--- a/lib/engine_wrapper.py
++++ b/lib/engine_wrapper.py
+@@ -738,6 +738,17 @@ def check_for_draw_offer(game: model.Game) -> bool:
+     return bool(game.state.get(f"{game.opponent_color[0]}draw"))
+ 
+ 
++def accepts_draw(board: chess.Board, game: model.Game) -> bool:
++    """Stormefish: whether to accept the opponent's draw offer in a position that the tablebase calls a draw."""
++    if not check_for_draw_offer(game):
++        return False
++    values = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9}
++
++    def material(color: chess.Color) -> int:
++        return sum(value * len(board.pieces(piece, color)) for piece, value in values.items())
++    return material(board.turn) <= material(not board.turn) or game.my_remaining_time() < seconds(10)
++
++
+ def get_book_move(board: chess.Board, game: model.Game,
+                   polyglot_cfg: Configuration) -> chess.engine.PlayResult:
+     """Get a move from an opening book."""
+@@ -797,6 +808,7 @@ def get_online_move(li: lichess.Lichess, board: chess.Board, game: model.Game, o
+         can_offer_draw = draw_or_resign_cfg.offer_draw_enabled
+         offer_draw_for_zero = draw_or_resign_cfg.offer_draw_for_egtb_zero
+         offer_draw = can_offer_draw and offer_draw_for_zero and wdl == 0
++        offer_draw = offer_draw or (wdl == 0 and accepts_draw(board, game))
+ 
+         can_resign = draw_or_resign_cfg.resign_enabled
+         resign_on_egtb_loss = draw_or_resign_cfg.resign_for_egtb_minus_two
