@@ -30,7 +30,7 @@ mod chosen {
 #[macro_use]
 mod chosen {
     macro_rules! network_file { () => { "network-own-games.bin" }; }
-    pub const HIDDEN: usize = 128;
+    pub const HIDDEN: usize = 256;
     pub const SCALE: i64 = 400;
 }
 use chosen::{HIDDEN, SCALE};
@@ -323,10 +323,10 @@ mod tests {
     #[test]
     fn known_scores() {
         for (fen, normal, own_games) in [
-            ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 55, 41),
-            ("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 1790, 1278),
-            ("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1", -1691, -1192),
-            ("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1", 30, 46),
+            ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 55, 51),
+            ("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 1790, 1421),
+            ("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1", -1691, -1313),
+            ("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1", 30, 373),
         ] {
             let score = if cfg!(feature = "own-games") { own_games } else { normal };
             assert_eq!(Evaluator::new(0).evaluate(&fen.parse().unwrap(), 0), score, "{fen}");
