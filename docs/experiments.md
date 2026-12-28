@@ -50,7 +50,7 @@ Largest possible gain first:
 | 2026-12-28 | `leela-long` with 1024 instead of 512 hidden values, against `leela-long`: more accurate, but slower | -10 to +30 | Training | |
 | 2026-12-28 | 8 outputs chosen by the number of pieces (`output-buckets`), with new networks for both builds | +5 to +25 | Written and merged with the present networks, whose one output is copied 8 times (same nodes). Training waits for Kaggle | |
 | 2026-12-28 | The normal build against the `own-games` build, only to know the difference | +120 to +220 | **+167 (+151 to +184)**, 1,008 games | Only for information |
-| 2026-12-28 | Correction history also by the pieces other than pawns of each side, and learning faster (`correction-history-2`, first commit) | +3 to +12 | Quick test: +10 (-3 to +23), 1,008 games. **Full test: +9 (+3 to +14)**, 4,032 games, won (LLR 4.30) | Being reviewed. A table by only the last move was dropped before a match: it made balanced positions worse |
+| 2026-12-28 | Correction history also by the pieces other than pawns of each side, and learning faster (`correction-history-2`, first commit) | +3 to +12 | Quick test: +10 (-3 to +23), 1,008 games. **Full test: +9 (+3 to +14)**, 4,032 games, won (LLR 4.30) | Merged. A table by only the last move was dropped before a match: it made balanced positions worse |
 | 2026-12-28 | Correction history also by the last two moves (`correction-history-2`, second commit), against the first commit | -3 to +6 | Quick test: -14 (-27 to -1), 1,008 games | Dropped. It made the evaluation slightly more accurate, but cost 2.6% more instructions and needed 13% more nodes in the bench |
 
 ## Merged without a match
@@ -61,6 +61,7 @@ The bench nodes are the same, so only the speed can change.
 |---|---|---|
 | 2026-12-27 | Room for networks of 256 and 512 hidden values, and a faster output and update of the network | 128: +5% (uncertain, 1.8% fewer instructions). Against the old 128: 256 the same, 512 -18% |
 | 2026-12-27 | A book of positions searched in advance (`BookFile`, `examples/build_book.rs`): off, and no book is made yet | The same |
+| 2026-12-28 | No evaluation in check in the main search (`faster-network`) | 1.0% to 1.6% fewer instructions; the time saved is too small to measure on a busy laptop |
 
 ## Tried without a match
 
@@ -75,3 +76,10 @@ Dropped because they did not make the engine faster. All kept the same nodes. Th
 | 2026-12-27 | Test for check before playing a move, so that skipped moves are not played | 3.7% fewer instructions, not faster |
 | 2026-12-27 | Keep history and killer moves in local variables | 0.8%, too little |
 | 2026-12-27 | Profile-guided build (`pgo-build`) | 5.7% slower in 32 pairs of bench runs (quartiles -6.7% and -4.0%). Other training runs and compiler settings did not help |
+| 2026-12-28 | Loop with an index in the network's output | Exactly the same program: the compiler already unrolled it |
+| 2026-12-28 | Update the network in one pass for moves that change one or two pieces | +1.2% ±0.6 and 2% fewer instructions, but a second way through the code |
+| 2026-12-28 | Keep the evaluation in the transposition table | -3.8% ±0.9 |
+| 2026-12-28 | Fetch the table entry before playing the move | -0.6% ±1.3 |
+| 2026-12-28 | Fetch the weights early: when a move is played, during the update, or for the other side | Between -6.4% and +0.7% |
+| 2026-12-28 | Align the weights to 1024 bytes | +0.3% ±1.1 and +1.4% ±2.3 |
+| 2026-12-28 | Look up attacks of bishops, rooks and queens only if one is on the line | -2.4% ±2.1 |
