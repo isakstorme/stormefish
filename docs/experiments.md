@@ -46,7 +46,7 @@ Largest possible gain first:
 | 2026-12-28 | `release-v4.2` against `v4.1` at **20+0.2**, for the release: the network trained on Leela's games, correction history and singular extensions | +180 to +270 | **+252 (+234 to +272)**, 1,008 games, won (LLR 32.94), no losses on time. Rated 3512 ± 14 (v4.1: 3339 ± 21) | Release |
 | 2026-12-28 | `own-games` networks with 128, 256 and 512 hidden values, trained on all own positions (seeds 2 to 5, about 72 million; 4 and 5 were played by v4), against the present `own-games` network | +10 to +50 for the best | Error 0.00976, 0.00964 and 0.00970. **Quick test of 256: +115 (+99 to +131)**, 1,008 games (`own-games-256`). **Full test: +110 (+96 to +126)**, 1,008 games, won (LLR 12.02) | Merged. More positions helped much more than the small change in error suggested |
 | 2026-12-28 | Plan for 22 more moves instead of 30, to use more of the clock (`use-more-time`); no quick test, which cannot measure it | 0 to +10 | **+9 (+4 to +15)**, 4,032 games, won (LLR 5.43), no losses on time | Merged. It says nothing about games without an increment, where a very long game now runs low about 10% sooner |
-| 2026-12-28 | `leela-long` with 10% instead of 30% weight on the game's result (`leela-result10`), against `leela-long` | -5 to +15 | Trained. Quick test running | |
+| 2026-12-28 | `leela-long` with 10% instead of 30% weight on the game's result (`leela-result10`), against `leela-long` | -5 to +15 | Trained. Quick test: +2 (-12 to +15), 1,008 games. Full test running | |
 | 2026-12-28 | `leela-long` with 1024 instead of 512 hidden values, against `leela-long`: more accurate, but slower | -10 to +30 | Training | |
 | 2026-12-28 | 8 outputs chosen by the number of pieces (`output-buckets`), with new networks for both builds | +5 to +25 | Written and merged with the present networks, whose one output is copied 8 times (same nodes). Training waits for Kaggle | |
 | 2026-12-28 | The normal build against the `own-games` build, only to know the difference | +120 to +220 | **+167 (+151 to +184)**, 1,008 games | Only for information |
@@ -67,6 +67,7 @@ The bench nodes are the same, so only the speed can change.
 | 2026-12-27 | Room for networks of 256 and 512 hidden values, and a faster output and update of the network | 128: +5% (uncertain, 1.8% fewer instructions). Against the old 128: 256 the same, 512 -18% |
 | 2026-12-27 | A book of positions searched in advance (`BookFile`, `examples/build_book.rs`): off, and no book is made yet | The same |
 | 2026-12-28 | No evaluation in check in the main search (`faster-network`) | 1.0% to 1.6% fewer instructions; the time saved is too small to measure on a busy laptop |
+| 2026-12-28 | Fetch table entries early on ARM too (`arm`) | +5.5% on GitHub's ARM computers, from 1.80 to 1.90 million nodes per second. Nothing changes on Intel and AMD |
 
 ## Tried without a match
 
@@ -83,6 +84,7 @@ Dropped because they did not make the engine faster. All kept the same nodes. Th
 | 2026-12-27 | Profile-guided build (`pgo-build`) | 5.7% slower in 32 pairs of bench runs (quartiles -6.7% and -4.0%). Other training runs and compiler settings did not help |
 | 2026-12-28 | Loop with an index in the network's output | Exactly the same program: the compiler already unrolled it |
 | 2026-12-28 | Update the network in one pass for moves that change one or two pieces | +1.2% ±0.6 and 2% fewer instructions, but a second way through the code |
+| 2026-12-28 | The network's output written by hand for ARM (NEON) | -0.2%: the compiler does it as well. A native build on ARM: +0.3% |
 | 2026-12-28 | Keep the evaluation in the transposition table | -3.8% ±0.9 |
 | 2026-12-28 | Fetch the table entry before playing the move | -0.6% ±1.3 |
 | 2026-12-28 | Fetch the weights early: when a move is played, during the update, or for the other side | Between -6.4% and +0.7% |
