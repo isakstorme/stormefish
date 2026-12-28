@@ -27,7 +27,7 @@ engine:
     Threads: 2              # leaves most of this laptop free, and keeps it cooler
     Move Overhead: 200      # ms lost to lag on every move
 
-abort_time: 30
+abort_time: 300           # seconds to wait for the first move, since some bots start slowly; then it aborts, so as not to wait forever
 quit_after_all_games_finish: true # Ctrl-C lets the current game finish; press it twice to quit now
 move_overhead: 1000         # ms reserved for network lag
 
