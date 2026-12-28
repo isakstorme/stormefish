@@ -3,7 +3,7 @@
 //!
 //!   trainer prepare <folder> <games.bin>...     mix the positions, keep some games apart
 //!   trainer prepare-leela <folder> < <file>      the same for a binpack file of Leela's games
-//!   trainer train <folder> <name> <hidden> <king buckets: yes|no> <superbatches> <first rate> <last rate>
+//!   trainer train <folder> <name> <hidden> <king buckets: yes|no> <result share> <superbatches> <first rate> <last rate>
 //!   trainer evaluate <folder> <quantised.bin>...  the error on both sets
 //!   trainer scores <quantised.bin> [scale=400]    for the test in src/network.rs
 //!   trainer copy-output <old.bin> <new.bin>       makes 8 equal outputs from one
@@ -33,7 +33,9 @@ use inputs::Inputs;
 
 /// Centipawns at which the expected result is 73%.
 const SCALE: i32 = 400;
-/// What to learn: this share of the game's result, and the rest from the score.
+/// `evaluate` compares with this share of the game's result, and the rest from the score,
+/// for every network, so that the errors in the log can be compared. The training has a share
+/// of its own, as an argument.
 const RESULT_SHARE: f32 = 0.3;
 const BATCH: usize = 16_384;
 /// One superbatch is about 100 million positions.
@@ -51,7 +53,7 @@ const MAX_WEIGHT: f32 = 1.98;
 
 const USAGE: &str = "usage: trainer prepare <folder> <games.bin>...
        trainer prepare-leela <folder> < <file.binpack>
-       trainer train <folder> <name> <hidden> <king buckets: yes|no> <superbatches> <first rate> <last rate>
+       trainer train <folder> <name> <hidden> <king buckets: yes|no> <result share> <superbatches> <first rate> <last rate>
        trainer evaluate <folder> <quantised.bin>...
        trainer scores <quantised.bin> [scale=400]
        trainer copy-output <old.bin> <new.bin>";
@@ -111,13 +113,21 @@ fn new_trainer(hidden: usize, inputs: Inputs) -> ValueTrainer<AdamWOptimiser, In
     trainer
 }
 
-/// Trains a network with `hidden` neurons in the hidden layer, for each side. The learning
-/// rate falls from the first to the second of `rates`. The checkpoints are in
+/// Trains a network with `hidden` neurons in the hidden layer, for each side. It learns
+/// `result_share` of the game's result, and the rest from the score. The learning rate falls from the first to the second of `rates`. The checkpoints are in
 /// checkpoints/<name>-<hidden>-<superbatch>. `prepare` or `prepare-leela` made the folder.
-fn train(folder: &str, name: &str, hidden: usize, inputs: Inputs, superbatches: usize, rates: (f32, f32)) {
+fn train(
+    folder: &str,
+    name: &str,
+    hidden: usize,
+    inputs: Inputs,
+    result_share: f32,
+    superbatches: usize,
+    rates: (f32, f32),
+) {
     let net_id = format!("{name}-{hidden}");
     println!(
-        "Training {net_id}: ({} -> {hidden})x2 -> {OUTPUTS}, {superbatches} superbatches, learning rate {} to {}",
+        "Training {net_id}: ({} -> {hidden})x2 -> {OUTPUTS}, {result_share} of the result, {superbatches} superbatches, learning rate {} to {}",
         inputs.shorthand(), rates.0, rates.1
     );
     let mut trainer = new_trainer(hidden, inputs);
@@ -132,7 +142,7 @@ fn train(folder: &str, name: &str, hidden: usize, inputs: Inputs, superbatches: 
             start_superbatch: 1,
             end_superbatch: superbatches,
         },
-        wdl_scheduler: wdl::ConstantWDL { value: RESULT_SHARE },
+        wdl_scheduler: wdl::ConstantWDL { value: result_share },
         lr_scheduler: lr::CosineDecayLR {
             initial_lr: rates.0,
             final_lr: rates.1,
@@ -155,10 +165,11 @@ fn main() -> std::io::Result<()> {
     match args.as_slice() {
         ["prepare", folder, files @ ..] if !files.is_empty() => data::prepare(folder, files),
         ["prepare-leela", folder] => leela::prepare(folder, std::io::stdin().lock()),
-        ["train", folder, name, hidden, buckets @ ("yes" | "no"), superbatches, first, last] => {
+        ["train", folder, name, hidden, buckets @ ("yes" | "no"), share, superbatches, first, last] => {
             let inputs = Inputs::new(if *buckets == "yes" { inputs::COUNT } else { 1 });
+            let share = share.parse().ok().filter(|share| (0.0..=1.0).contains(share)).expect(USAGE);
             let rates = (first.parse().expect(USAGE), last.parse().expect(USAGE));
-            Ok(train(folder, name, hidden.parse().expect(USAGE), inputs, superbatches.parse().expect(USAGE), rates))
+            Ok(train(folder, name, hidden.parse().expect(USAGE), inputs, share, superbatches.parse().expect(USAGE), rates))
         }
         ["evaluate", folder, networks @ ..] if !networks.is_empty() => network::evaluate(folder, networks),
         ["scores", network] => network::scores(network, SCALE),
