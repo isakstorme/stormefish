@@ -56,6 +56,7 @@ Largest possible gain first:
 | 2026-12-28 | Capture history (`capture-history`): order captures also by how well the same capture did before | +2 to +8 | Quick test: -2 (-15 to +11), 1,008 games | Dropped, as the rule says for results below 0; a gain of a few Elo is still possible. Not played: other weights than 1/4 (differences in nodes close to noise), and leaving it out of the quiescence search (more nodes) |
 | 2026-12-28 | Multi-cut (`multi-cut`, 3e18fac): stop when the singular search shows that other moves beat beta too | 0 to +6 | Quick test: +15 (+6 to +24), 2,016 games. Full test running | |
 | 2026-12-28 | Extend by two plies when the table move is better by far (`multi-cut`, 81ec5ef), against the commit before | 0 to +6 | Quick test: +1 (-11 to +13), 1,008 games. Full test after the one of multi-cut, if that wins | Not played: margins without the extra 80 (24% more nodes) and with 160 extra; limits of 8 and 100 a line instead of 4 (nearly the same nodes) |
+| 2026-12-28 | Pondering (`pondering`): on against off, only for the bot; off by default, and then the same nodes | +20 to +60 | Being reviewed. In 20 fast local games 69% of the guesses were right, with no losses on time | |
 
 ## Merged without a match
 
