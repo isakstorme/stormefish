@@ -33,7 +33,7 @@ Kaggle needs a verified phone number for internet access and GPUs.
 2. **Training:** import `train.ipynb` in a new notebook and follow its first cell. It
    trains on every `games-seed*.bin` that was added as input.
 
-The notebook runs one of these, with 128, 256 or 512 hidden values:
+The notebook runs one of these, with 128, 256, 512 or 1024 hidden values:
 
 ```
 HIDDEN=128 training/train.sh second /kaggle/working 30 games-seed*.bin
@@ -125,11 +125,11 @@ release (not legal advice):
 
 A larger network makes the engine slower, so a lower error does not mean that it plays
 better. On a laptop, compared with 128, the engine searched about 2 to 6% fewer positions
-per second with 256, and about 20% fewer with 512.
+per second with 256, and about 20% fewer with 512. 1024 costs up to another 20%.
 
 ## The network
 
-(768 -> 128)x2 -> 8 with SCReLU, or with 256 or 512 instead of 128: 768 inputs (own pieces, then the other side's; pawn
+(768 -> 128)x2 -> 8 with SCReLU, or with 256, 512 or 1024 instead of 128: 768 inputs (own pieces, then the other side's; pawn
 to king; a1 to h8), seen from both sides, with the board turned for Black. The side
 to move comes first. `trainer/src/network.rs` shows how to read `quantised.bin` and
 compute the score.
