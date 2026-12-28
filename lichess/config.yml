@@ -24,7 +24,7 @@ engine:
   uci_options:
     Hash: 256
     OwnBook: false          # no opening book: it chooses its own openings
-    Threads: 4              # half of this machine's 8 cores
+    Threads: 2              # leaves most of this laptop free, and keeps it cooler
     Move Overhead: 200      # ms lost to lag on every move
 
 abort_time: 30
