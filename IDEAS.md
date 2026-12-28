@@ -60,6 +60,11 @@ The bench command below can confirm that, so build it first.
 - [ ] **Listed by CCRL:** after the neural network, ask the CCRL testers to rate a
       release. It needs ready-made programs, also for Windows, and an engine that
       never crashes or loses on time.
+- [ ] **Gauntlet in Cute Chess:** measure Stormefish against many other engines, in a
+      program that testers use too. The user wants this soon, but not yet (2026-12-28). It
+      also checks for illegal moves, crashes and losses on time with 40 moves per period,
+      as in CCRL's 40/15 list (hash 256 or 512 MB, no pondering, no own book). Fastchess
+      is an alternative. Only run the programs: do not read their code.
 - [x] **Checks on GitHub** (`.github/workflows/test.yml`): run the tests and bench on every pull request
 - [x] **Matches on GitHub Actions** (`scripts/cloud_test.sh`): long matches slow down the computer. GitHub's
       standard runners are free for public repositories, so a workflow started by
