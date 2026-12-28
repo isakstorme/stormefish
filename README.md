@@ -39,9 +39,9 @@ each idea, and [OVERVIEW.md](OVERVIEW.md) describes how the code does it.
 | [History](https://www.chessprogramming.org/History_Heuristic) | Prefers quiet moves that have worked before, also as an answer to the previous moves |
 
 **Evaluation:** an [NNUE](https://www.chessprogramming.org/NNUE) network with 1024 hidden
-values for each side, trained on open data from games of Leela Chess Zero
-([how it was trained](training/README.md)). A second, weaker network has learned only from
-games Stormefish played against itself: see [Build and test](#build-and-test).
+values for each side, which also knows in which area the king stands. It was trained on open
+data from games of Leela Chess Zero ([how it was trained](training/README.md)). A second,
+weaker network has learned only from games Stormefish played against itself: see [Build and test](#build-and-test).
 
 ## Build and test
 

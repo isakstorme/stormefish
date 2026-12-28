@@ -166,17 +166,17 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       need two versions of the code, move `own-games` to a branch of its own, and merge
       the search changes into it now and then. Ask the user first: they want to keep
       maintaining it (2026-12-28), and maybe later in its own repository.
-      The largest possible hidden value is now 97% of what an i16 holds, so a later
+      The largest possible hidden value is now 98% of what an i16 holds, so a later
       network can fail the test `numbers_stay_in_range`. Then limit the weights in training.
 
       After that, larger inputs, each tested on its own:
-      - *King position:* the network now sees a piece on a square the same way wherever
-        the king is. With king buckets, the board is divided into areas, and each area
+      - *King position:* done for the normal network on 2026-12-28 (+36 Elo), not yet for
+        `own-games`. With king buckets, the board is divided into areas, and each area
         has its own weights for the king standing there. Mirroring the board when the
         king is on one half saves half of the weights. This needs many more positions,
         and the hidden values must be computed again when the king changes area. See
-        <https://www.chessprogramming.org/NNUE>. The engine and the trainer can do it since
-        2026-12-28 (6 areas, `src/king_buckets.rs`); a network must still be trained.
+        <https://www.chessprogramming.org/NNUE>. There are 6 areas
+        (`src/king_buckets.rs`).
       - *Attacks:* also tell the network which piece attacks or defends which. A larger
         step, and slower to update. Cinder measured +33 Elo at 40+0.4 for it
         (<https://github.com/brunocodutra/cinder/pull/1158>).
