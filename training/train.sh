@@ -8,8 +8,9 @@
 # licence is in training/README.md. LEELA_GB takes only the first part, for a trial.
 #
 # HIDDEN is the number of hidden values (default 128). KING_BUCKETS=yes gives each area in
-# src/king_buckets.rs its own input weights (default no). The learning rate falls from
-# FIRST_RATE to LAST_RATE. The other settings are at the top of
+# src/king_buckets.rs its own input weights (default no). RESULT_SHARE is how much of the
+# game's result to learn, from 0 to 1 (default 0.3); the rest comes from the score. The
+# learning rate falls from FIRST_RATE to LAST_RATE. The other settings are at the top of
 # training/trainer/src/main.rs. For example:
 #
 #   HIDDEN=256 training/train.sh second /kaggle/working 30 games-seed*.bin
@@ -23,12 +24,14 @@ leela_url=https://huggingface.co/datasets/official-stockfish/master-binpacks/res
 leela_gb=${LEELA_GB:-11}
 name=$1 output=$(realpath -m "$2") superbatches=$3
 shift 3
-hidden=${HIDDEN:-128} king_buckets=${KING_BUCKETS:-no} first_rate=${FIRST_RATE:-0.001} last_rate=${LAST_RATE:-0.00001}
+hidden=${HIDDEN:-128} king_buckets=${KING_BUCKETS:-no} result_share=${RESULT_SHARE:-0.3} first_rate=${FIRST_RATE:-0.001} last_rate=${LAST_RATE:-0.00001}
 # The engine updates the hidden values in blocks of 128.
 [[ $hidden =~ ^[1-9][0-9]*$ ]] && (( hidden % 128 == 0 )) \
     || { echo "HIDDEN must be a multiple of 128, not '$hidden'" >&2; exit 2; }
 [[ $king_buckets == yes || $king_buckets == no ]] \
     || { echo "KING_BUCKETS must be yes or no, not '$king_buckets'" >&2; exit 2; }
+[[ $result_share =~ ^(0(\.[0-9]+)?|1(\.0+)?)$ ]] \
+    || { echo "RESULT_SHARE must be from 0 to 1, such as 0.1, not '$result_share'" >&2; exit 2; }
 [[ $superbatches =~ ^[1-9][0-9]*$ ]] \
     || { echo "superbatches must be a number, not '$superbatches'" >&2; exit 2; }
 [[ $leela_gb =~ ^[1-9][0-9]*$ ]] || { echo "LEELA_GB must be a whole number, not '$leela_gb'" >&2; exit 2; }
@@ -76,7 +79,7 @@ else
     df -h "$work"
     curl -sSfL --range "0-$((leela_gb * 1000000000 - 1))" "$leela_url" | "$trainer" prepare-leela "$data"
 fi
-"$trainer" train "$data" "$name" "$hidden" "$king_buckets" "$superbatches" "$first_rate" "$last_rate"
+"$trainer" train "$data" "$name" "$hidden" "$king_buckets" "$result_share" "$superbatches" "$first_rate" "$last_rate"
 mapfile -t networks < <(ls -v checkpoints/"$network"-*/quantised.bin)
 "$trainer" evaluate "$data" "${networks[@]}"
 last=checkpoints/$network-$superbatches
