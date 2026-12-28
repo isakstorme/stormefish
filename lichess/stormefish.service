@@ -1,0 +1,18 @@
+# Runs the bot on a server with systemd, also after a restart of the server.
+# scripts/setup_server.sh installs it.
+[Unit]
+Description=Stormefish on Lichess
+
+[Service]
+Environment=PATH=%h/.cargo/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/stormefish/scripts/run_bot_matchmaking.sh
+# The bot finishes its game after SIGINT, which can take a long time.
+KillSignal=SIGINT
+KillMode=mixed
+TimeoutStopSec=3h
+# lichess-bot also ends without an error code after a crash. `systemctl stop` still stops it.
+Restart=always
+RestartSec=60
+
+[Install]
+WantedBy=default.target

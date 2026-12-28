@@ -6,6 +6,8 @@
 #   scripts/run_bot.sh -u    first run: upgrade the account to a bot (permanent)
 #   scripts/run_bot.sh       every run after that
 set -euo pipefail
+# Without this, a service that is stopped during the build would go on and start the bot.
+trap 'exit 130' INT
 cd "$(dirname "$0")/.."
 
 token_file=lichess.token # ignored by git
