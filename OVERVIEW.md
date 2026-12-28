@@ -107,12 +107,16 @@ is higher than at its previous turn, two plies earlier. If it was in check then,
 the turn before that counts; with nothing to compare with, it counts as improving.
 
 **Correction history.** The network makes similar mistakes in positions with the same
-pawns. So each thread remembers, for each side to move and pawn structure, how far the
-result of the search was from the evaluation on average, and adds that to the evaluation
-the next time. All the rules above use the corrected evaluation, and so does quiescence.
+pawns, and in positions where one side has the same other pieces. So each thread remembers
+how far the result of the search was from the evaluation on average, and adds that to the
+evaluation the next time. All the rules above use the corrected evaluation, and so does
+quiescence.
 
-- A new result counts for (depth + 1)/256 of the average, and at most 16/256.
-- The correction is at most 64 centipawns, so it can never look like a mate score.
+- There are three tables: by the pawns of both sides, by White's other pieces and by
+  Black's, each on its own for either side to move. The mean of the three averages is added.
+- A new result counts for (depth + 1)/64 of the averages, and at most 16/64.
+- Each average is at most 100 centipawns, and the correction at most 64, so it can never
+  look like a mate score.
 - It learns only when the result says something about the evaluation of a quiet position:
   not in check, not when the best move is a capture or promotion, not from mate scores or
   a search without one of the moves, and not from a bound that the evaluation already
@@ -240,8 +244,9 @@ describes every term, and how the weights were found.
   bitboards; the ignored test `find_magics` found the numbers. The compiler
   computes all the tables.
 - `position.rs`: the pieces as bitboards by type and by colour and as a list by
-  square, plus the hash, a second hash of only the pawns (for the correction history),
-  checking pieces and pinned pieces, all updated by `play`. `null_move` passes
+  square, plus the hash, three more for the correction history (the pawns, and the
+  other pieces of each colour), checking pieces and pinned pieces, all updated by
+  `play`. `null_move` passes
   the turn, for null move pruning. It reads and writes
   FEN. An en passant square is only kept when a legal capture exists, so
   positions that are equal under the repetition rule have the same hash.

@@ -76,48 +76,59 @@ impl Continuation {
 }
 
 /// Correction history: how far the result of the search was from the static evaluation,
-/// on average, by [side to move][pawn structure]. The network makes similar mistakes in
-/// positions with the same pawns. The idea is described on
+/// on average. The network makes similar mistakes in positions with the same pawns, and in
+/// positions where White or Black has the same other pieces. So there are three tables,
+/// each by [side to move][hash]. The idea is described on
 /// <https://www.chessprogramming.org/Static_Evaluation_Correction_History>; the numbers
 /// are our own.
-struct Corrections(Vec<[i16; Corrections::SIZE]>);
+struct Corrections(Vec<[[i16; Corrections::SIZE]; 2]>);
 
 impl Corrections {
-    /// Pawn structures for each side, a power of two. Two structures can share an entry,
-    /// which is rare and does little harm.
+    /// Entries for each side, a power of two. Two structures can share an entry, which is
+    /// rare and does little harm.
     const SIZE: usize = 16_384;
-    /// One centipawn is this number in the table, so that small differences count.
+    /// One centipawn is this number in the tables, so that small differences count.
     const UNIT: i32 = 256;
     /// The weight of a new result is a part of this.
-    const FULL_WEIGHT: i32 = 256;
+    const FULL_WEIGHT: i32 = 64;
+    /// Limit of each average, in centipawns. Higher than that of the correction, so that
+    /// one table can say more when the others know little.
+    const AVERAGE_MAX: i32 = 100;
+    const TABLES: usize = 3;
 
     fn new() -> Self {
-        Self(vec![[0; Self::SIZE]; 2])
+        Self(vec![[[0; Self::SIZE]; 2]; Self::TABLES])
     }
 
-    fn index(board: &Position) -> (usize, usize) {
-        (board.side_to_move() as usize, board.pawn_hash() as usize % Self::SIZE)
+    /// The side to move, and the place in each table.
+    fn index(board: &Position) -> (usize, [usize; Self::TABLES]) {
+        let hashes =
+            [board.pawn_hash(), board.piece_hash(Color::White), board.piece_hash(Color::Black)];
+        (board.side_to_move() as usize, hashes.map(|hash| hash as usize % Self::SIZE))
     }
 
-    /// What to add to the static evaluation, in centipawns.
+    /// What to add to the static evaluation, in centipawns: the mean of the tables.
     fn get(&self, board: &Position) -> i32 {
-        let (side, pawns) = Self::index(board);
-        self.0[side][pawns] as i32 / Self::UNIT
+        let (side, places) = Self::index(board);
+        let sum: i32 = self.0.iter().zip(places).map(|(table, i)| table[side][i] as i32).sum();
+        (sum / (Self::TABLES as i32 * Self::UNIT)).clamp(-CORRECTION_MAX, CORRECTION_MAX)
     }
 
-    /// Moves the average towards `difference`, the result of a search minus the evaluation
+    /// Moves the averages towards `difference`, the result of a search minus the evaluation
     /// without correction. A deeper search counts more. The difference is limited, so one
-    /// large surprise cannot decide the average, and the average has the same limit.
+    /// large surprise cannot decide an average, and the averages have the same limit.
     fn learn(&mut self, board: &Position, difference: i32, depth: i32) {
-        let (side, pawns) = Self::index(board);
-        let average = &mut self.0[side][pawns];
-        let new = difference.clamp(-CORRECTION_MAX, CORRECTION_MAX) * Self::UNIT;
+        let (side, places) = Self::index(board);
+        let new = difference.clamp(-Self::AVERAGE_MAX, Self::AVERAGE_MAX) * Self::UNIT;
         let weight = (depth + 1).clamp(1, 16);
-        *average += ((new - *average as i32) * weight / Self::FULL_WEIGHT) as i16;
+        for (table, i) in self.0.iter_mut().zip(places) {
+            let average = &mut table[side][i];
+            *average += ((new - *average as i32) * weight / Self::FULL_WEIGHT) as i16;
+        }
     }
 
     fn clear(&mut self) {
-        self.0.iter_mut().for_each(|side| side.fill(0));
+        self.0.iter_mut().flatten().for_each(|side| side.fill(0));
     }
 }
 
@@ -1161,36 +1172,61 @@ mod tests {
     fn corrections_follow_the_results_up_to_a_limit() {
         let mut c = Corrections::new();
         let board = Position::default();
+        let entries = |c: &Corrections| {
+            let (side, places) = Corrections::index(&board);
+            [0, 1, 2].map(|table| c.0[table][side][places[table]])
+        };
         assert_eq!(c.get(&board), 0);
-        // Towards the difference, and faster after a deeper search.
+        // Towards the difference in every table, and faster after a deeper search.
         c.learn(&board, 40, 3);
-        let shallow = c.0[0][Corrections::index(&board).1];
+        let shallow = entries(&c);
         c.clear();
         c.learn(&board, 40, 10);
-        assert!(c.0[0][Corrections::index(&board).1] > shallow && shallow > 0);
+        assert!(entries(&c).iter().zip(shallow).all(|(&deep, shallow)| deep > shallow && shallow > 0));
         for _ in 0..1000 {
             c.learn(&board, 40, 10);
         }
+        let near_40 = |c: &Corrections| entries(c).iter().all(|e| (39 * 256..=40 * 256).contains(e));
+        assert!(near_40(&c), "{:?}", entries(&c));
         assert!((39..=40).contains(&c.get(&board)), "{}", c.get(&board));
-        // One large surprise moves it only a little, and many reach the limit.
+        // One large surprise, even from the deepest search, moves the averages by at most a
+        // quarter of the way to their limit, here from 40 to 5. Many reach the limit.
         c.learn(&board, -20_000, 100);
-        assert!((30..40).contains(&c.get(&board)), "{}", c.get(&board));
+        assert!((4..=5).contains(&c.get(&board)), "{}", c.get(&board));
         for sign in [-1, 1] {
             for _ in 0..1000 {
                 c.learn(&board, sign * 20_000, 100);
             }
-            let limit = CORRECTION_MAX - 1..=CORRECTION_MAX;
-            assert!(limit.contains(&(sign * c.get(&board))), "{}", c.get(&board));
+            assert!(entries(&c).iter().all(|&e| e as i32 * sign > 99 * Corrections::UNIT));
+            assert_eq!(c.get(&board), sign * CORRECTION_MAX);
         }
-        // The same pawns with other pieces share it. The other side and other pawns do not.
-        let mut other = board.clone();
-        other.play("g1f3".parse().unwrap());
-        assert_eq!(c.get(&other), 0);
-        other.play("g8f6".parse().unwrap());
-        assert_eq!(c.get(&other), c.get(&board));
-        other.play("e2e4".parse().unwrap());
-        other.play("f6g8".parse().unwrap());
-        assert_eq!(c.get(&other), 0);
+    }
+
+    #[test]
+    fn corrections_are_shared_by_the_same_pawns_or_pieces() {
+        let mut c = Corrections::new();
+        let board = Position::default();
+        for _ in 0..1000 {
+            c.learn(&board, 60, 10);
+        }
+        // What the position after these moves gets: about 20 for each table that it shares.
+        let shared = |moves: &str| {
+            let mut other = board.clone();
+            moves.split(' ').for_each(|mv| other.play(mv.parse().unwrap()));
+            let tables = (c.get(&other) + 1) / 20;
+            assert!((0..=1).contains(&(tables * 20 - c.get(&other))), "{moves} {}", c.get(&other));
+            tables
+        };
+        assert_eq!(shared("g1f3 g8f6 f3g1 f6g8"), 3);
+        // The same pawns, and one side with the same pieces.
+        assert_eq!(shared("g1f3 g8f6 f3g1 f6h5"), 2);
+        // Only the pawns, only the pieces of both sides, and only those of one side.
+        assert_eq!(shared("g1f3 g8f6"), 1);
+        assert_eq!(shared("e2e4 e7e5"), 2);
+        assert_eq!(shared("e2e4 g8f6"), 1);
+        // Nothing, and the other side to move.
+        assert_eq!(shared("e2e4 g8f6 g1f3 h7h6"), 0);
+        assert_eq!(shared("g1f3 g8f6 f3g1"), 0);
     }
 
     #[test]
@@ -1205,7 +1241,7 @@ mod tests {
 
     /// Whether anything was learned.
     fn has_corrections(s: &Searcher) -> bool {
-        s.corrections.0.iter().flatten().any(|&c| c != 0)
+        s.corrections.0.iter().flatten().flatten().any(|&c| c != 0)
     }
 
     #[test]
@@ -1231,20 +1267,22 @@ mod tests {
     #[test]
     fn pvs_uses_the_correction_and_learns_from_the_raw_evaluation() {
         let board: Position = "4k3/pppp4/8/8/8/8/PPPP4/4K3 w - - 0 1".parse().unwrap();
-        for correction in [-40, 40] {
+        for average in [-40, 40] {
             let mut s = at_depth(1);
             let raw = s.evaluator.evaluate(&board, 1);
-            let filled = (correction * Corrections::UNIT) as i16;
-            s.corrections.0.iter_mut().for_each(|side| side.fill(filled));
+            let filled = (average * Corrections::UNIT) as i16;
+            s.corrections.0.iter_mut().flatten().for_each(|side| side.fill(filled));
             let score = s.pvs(&board, 1, -INF, INF, 1, true);
-            assert_eq!(s.evals[1], Some(raw + correction));
+            assert_eq!(s.evals[1], Some(raw + average));
 
-            let (side, pawns) = Corrections::index(&board);
             let mut want = Corrections::new();
-            want.0[side][pawns] = filled;
+            want.0.iter_mut().flatten().for_each(|side| side.fill(filled));
             want.learn(&board, score - raw, 1);
-            assert_ne!(want.0[side][pawns], filled);
-            assert_eq!(s.corrections.0[side][pawns], want.0[side][pawns]);
+            let (side, places) = Corrections::index(&board);
+            for (table, i) in places.into_iter().enumerate() {
+                assert_ne!(want.0[table][side][i], filled);
+                assert_eq!(s.corrections.0[table][side][i], want.0[table][side][i]);
+            }
         }
     }
 
@@ -1281,7 +1319,7 @@ mod tests {
             let raw = s.evaluator.evaluate(&board, 1);
             assert_eq!(s.quiesce(&board, -INF, INF, 1), raw);
             for sign in [-1, 1] {
-                s.corrections.0.iter_mut().for_each(|side| {
+                s.corrections.0.iter_mut().flatten().for_each(|side| {
                     side.fill((sign * CORRECTION_MAX * Corrections::UNIT) as i16)
                 });
                 let score = s.quiesce(&board, -INF, INF, 1);
