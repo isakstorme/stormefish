@@ -235,6 +235,10 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       Lichess it now plays without a book, and spent about 5 seconds a move in the
       opening of a 3+1 game. Do this after the next network, since a stronger engine
       needs a new book.
+      - *Run (the user's wish on 2026-12-28):* on Kaggle, on processors only, once the
+        network trained on Leela's games is final. About 20 hours by the estimate for the
+        laptop, so two or more sessions: save the book as output, and give it to the next
+        session to continue. Use the same version of the engine in all of them.
       - *Positions:* start from the first position. For Stormefish's turns, follow its
         best moves; for the opponent's, the moves played most often in the Lichess
         database, so that no time goes to positions that never happen.
