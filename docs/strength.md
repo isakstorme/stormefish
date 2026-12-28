@@ -90,3 +90,22 @@ two estimates share only one opponent.
 Estimated CCRL blitz rating: 3512 ± 14
 
 Against v4.1 at 20+0.2: +252 Elo (95% +234 to +272) in 1,008 games.
+
+## 2026-12-28, v4.3, CCRL scale
+
+204 games against each engine at 10+0.1, 1 thread (run 52304895841), the same engines as
+for v4.2.
+
+| Opponent | CCRL blitz | Wins | Draws | Losses | Score | Rating |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| avalanche-2.1.0 | 3391 | 126 | 76 | 2 | 80.4% | 3636 |
+| carp-3.0.1 | 3525 | 62 | 136 | 6 | 63.7% | 3623 |
+| sirius-9.0 | 3528 | 48 | 124 | 32 | 53.9% | 3555 |
+| akimbo-1.0.0 | 3569 | 24 | 133 | 47 | 44.4% | 3530 |
+| blackmarlin-9.0 | 3590 | 24 | 114 | 66 | 39.7% | 3517 |
+
+Estimated CCRL blitz rating: 3568 ± 13
+
+Against v4.2 at 20+0.2: +62 Elo (95% +51 to +73) in 1,008 games. The build with the
+network from Stormefish's own games, against that of v4.2 at 5+0.05: +138 Elo (95% +123 to
++153) in 1,008 games.
