@@ -56,6 +56,11 @@ played twice with colours swapped for fairness. The time is a clock with an incr
 whose clock runs out loses, and those games are counted. Games run in parallel threads. It reports the score, the Elo difference
 and a 95% confidence interval.
 
+Pondering is off, also in all scripts. An engine with `;Ponder=true` after its path thinks in
+the opponent's time, and the result says how often it guessed the move. Then both engines can
+think at once, so **each game needs two processor cores**: play at most half as many games at
+a time as there are cores. Otherwise the engines take time from each other.
+
 With `--sprt <elo0> <elo1>` it runs a sequential probability ratio test (SPRT)
 of "A is elo0 Elo stronger" against "elo1 Elo stronger", at 5% risk of each
 error, and stops when one is accepted. The log-likelihood ratio uses the
@@ -218,7 +223,7 @@ bottom of each file:
 | `src/pgn.rs` | Reading tags and moves, without comments and variations, also when a line is damaged |
 | `src/bench.rs` | The node count is the same twice in a row |
 | `examples/build_book.rs` | The most likely positions come first and are searched once, continuing after a stop, one builder for each file, and which moves are saved with which scores |
-| `examples/match.rs` | Reading time controls and openings, and adding up the parts of a match |
+| `examples/match.rs` | Reading time controls, openings and the expected reply, and adding up the parts of a match |
 | `examples/openings.rs` | Reading moves from a PGN |
 | `examples/selfplay.rs` | A game can be repeated exactly, and a saved position is read back unchanged |
 

@@ -226,18 +226,16 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       Penalising missing pawns in front of the king with hand-picked weights did not
       help (+1 to +4 Elo at half and normal strength, about -45 at double), and
       weights fitted to game results lost (-8 and -27 Elo).
-- [ ] **Pondering:** think during the opponent's time. After its move, the engine
+- [x] **Pondering:** think during the opponent's time. After its move, the engine
       searches the position after the reply it expects. If that reply comes, the time
       spent was free; if not, the transposition table still keeps some of the work.
-      Do this after better time management, which it builds on.
-      - *Engine:* `go ponder` searches without a time limit until `ponderhit`, which
-        starts the clock, or `stop`. `bestmove` must also name the expected reply. Add
-        the UCI option `Ponder`.
-      - *Bot:* lichess-bot supports it: set `ponder: true` in `lichess/config.yml`. The
-        computer then works during the whole game, which costs heat and battery.
-      - *Test:* `examples/match.rs` must learn it too. Both engines then think at once,
-        so give each game twice the cores. Keep it off in all other matches; CCRL also
-        tests without it.
+      It is on for the bot (`ponder: true` in `lichess/config.yml`) and off everywhere
+      else; CCRL also tests without it. In a check of 20 games at 2+0.02, 69% of the
+      guesses were right.
+      - *Not measured yet:* how much it gains. Play `;Ponder=true` against the same
+        engine without it, with two cores for each game.
+      - *Next:* use more time for each move when pondering, since part of it is free. Now
+        the time that is saved only makes the later moves longer.
 - [ ] **An opening book of its own:** positions that Stormefish has searched in
       advance, so it saves time in the opening and still plays its own moves. On
       Lichess it now plays without a book, and spent about 5 seconds a move in the
