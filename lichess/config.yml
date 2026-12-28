@@ -66,7 +66,7 @@ matchmaking:
     - 2
   challenge_mode: rated
   challenge_variant: standard
-  opponent_min_rating: 2450 # about its own rating or higher; raise this when its rating rises
-  opponent_max_rating: 2900
+  opponent_min_rating: 2550 # about its own rating or higher; raise this when its rating rises
+  opponent_max_rating: 3000
   rating_preference: none
   challenge_filter: coarse  # stop re-sending challenges a bot has declined
