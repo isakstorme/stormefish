@@ -1,9 +1,12 @@
 //! Evaluation with a neural network (NNUE), trained on games of Leela Chess Zero, or only on
 //! Stormefish's own games if built with `--features own-games`.
 //!
-//! The network is (768 -> HIDDEN)x2 -> 1. An input is one if a certain piece stands on a
+//! The network is (768 -> HIDDEN)x2 -> 8. An input is one if a certain piece stands on a
 //! certain square. The hidden values are the sums of the weights of those inputs, and
-//! exist twice: as seen by White and by Black. The score is computed from both.
+//! exist twice: as seen by White and by Black. The score is computed from both, by one of
+//! the outputs. The number of pieces decides which, so that the network can judge openings
+//! and endgames differently. The idea is known as output buckets, and comes from the
+//! documentation of the trainer, bullet.
 //!
 //! A move changes only two to four inputs, so the hidden values are not computed again
 //! for each position: they are copied from a similar position and updated. This idea is
@@ -44,6 +47,10 @@ const _: () = assert!(HIDDEN % BLOCK == 0, "HIDDEN must be a multiple of BLOCK")
 /// One is this number in the hidden values and in the output weights.
 const QA: i32 = 255;
 const QB: i32 = 64;
+/// Each output is for four numbers of pieces: 2 to 5, 6 to 9, and so on. The last one is
+/// only for 30 to 32. The trainer has the same rule.
+const OUTPUTS: usize = 8;
+const PIECES_PER_OUTPUT: usize = 32 / OUTPUTS;
 /// Keeps scores away from those that mean mate.
 pub(crate) const MAX_SCORE: i64 = 20_000;
 
@@ -54,9 +61,9 @@ type Values = [i16; HIDDEN];
 struct Network {
     inputs: [Values; 768],
     biases: Values,
-    /// For the hidden values of the side to move, then of the other side.
-    outputs: [Values; 2],
-    bias: i16,
+    /// For each output: for the hidden values of the side to move, then of the other side.
+    outputs: [[Values; 2]; OUTPUTS],
+    output_biases: [i16; OUTPUTS],
 }
 
 #[cfg(target_endian = "big")]
@@ -64,12 +71,32 @@ compile_error!("the network is stored with the lowest byte first");
 
 const _: () = assert!(
     FILE.len() == size_of::<Network>(),
-    "HIDDEN in src/network.rs does not fit the size of the network's file",
+    "HIDDEN in src/network.rs does not fit the size of the network's file, or it does not have 8 outputs",
 );
 
 // Safety: every field is an i16, for which any bytes are valid, and the compiler checks
 // that the sizes are equal.
 static NETWORK: Network = unsafe { std::mem::transmute(*include_bytes!(network_file!())) };
+
+impl Network {
+    /// The score for the side to move, before `SCALE`, from the hidden values as seen by
+    /// White and by Black.
+    fn unscaled_score(&self, [white, black]: &[Values; 2], board: &Position) -> i32 {
+        let chosen = output_for(board.occupied().len());
+        let weights = &self.outputs[chosen];
+        let sum = match board.side_to_move() {
+            Color::White => output(white, black, weights),
+            Color::Black => output(black, white, weights),
+        };
+        // Squaring multiplied by QA twice, so divide by it once here.
+        sum / QA + self.output_biases[chosen] as i32
+    }
+}
+
+/// Which output to use with so many pieces on the board, kings and pawns included.
+fn output_for(pieces: usize) -> usize {
+    (pieces - 2) / PIECES_PER_OUTPUT
+}
 
 /// The hidden values of a position.
 #[derive(Clone)]
@@ -133,13 +160,8 @@ impl Evaluator {
     /// it is fastest when the parent of the position was evaluated at `ply - 1`.
     pub fn evaluate(&mut self, board: &Position, ply: usize) -> i32 {
         self.update(board, ply);
-        let [white, black] = &self.plies[ply].values;
-        let sum = match board.side_to_move() {
-            Color::White => output(white, black),
-            Color::Black => output(black, white),
-        };
-        // Squaring multiplied by QA twice, so divide by it once here.
-        let score = (sum / QA + NETWORK.bias as i32) as i64 * SCALE / (QA * QB) as i64;
+        let score = NETWORK.unscaled_score(&self.plies[ply].values, board);
+        let score = score as i64 * SCALE / (QA * QB) as i64;
         score.clamp(-MAX_SCORE, MAX_SCORE) as i32
     }
 
@@ -231,18 +253,18 @@ fast! {
 
 /// Limits each hidden value to 0..=QA, squares it and multiplies by its weight. The
 /// test `numbers_stay_in_range` checks that the total fits in an i32.
-fn output(us: &Values, them: &Values) -> i32 {
+fn output(us: &Values, them: &Values, weights: &[Values; 2]) -> i32 {
     #[cfg(target_arch = "x86_64")]
     if is_x86_feature_detected!("avx2") {
         // Safety: the processor has AVX2.
-        return unsafe { output_avx2(us, them) };
+        return unsafe { output_avx2(us, them, weights) };
     }
-    output_plain(us, them)
+    output_plain(us, them, weights)
 }
 
-fn output_plain(us: &Values, them: &Values) -> i32 {
+fn output_plain(us: &Values, them: &Values, weights: &[Values; 2]) -> i32 {
     let mut sum = 0;
-    for (values, weights) in [us, them].into_iter().zip(&NETWORK.outputs) {
+    for (values, weights) in [us, them].into_iter().zip(weights) {
         for i in 0..HIDDEN {
             let value = values[i].clamp(0, QA as i16);
             // At most 255 * 127, so it fits in an i16, which is faster.
@@ -255,12 +277,12 @@ fn output_plain(us: &Values, them: &Values) -> i32 {
 /// The same as `output_plain`, for which the compiler handles only 8 numbers at a time.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
-fn output_avx2(us: &Values, them: &Values) -> i32 {
+fn output_avx2(us: &Values, them: &Values, weights: &[Values; 2]) -> i32 {
     use std::arch::x86_64::*;
     let zero = _mm256_setzero_si256();
     let one = _mm256_set1_epi16(QA as i16);
     let mut sums = zero;
-    for (values, weights) in [us, them].into_iter().zip(&NETWORK.outputs) {
+    for (values, weights) in [us, them].into_iter().zip(weights) {
         for (values, weights) in values.as_chunks::<16>().0.iter().zip(weights.as_chunks::<16>().0) {
             // Safety: both are 16 numbers of 2 bytes, and need no alignment.
             let (values, weights) = unsafe {
@@ -284,8 +306,10 @@ mod tests {
     /// The score, computed from the definition, without updates or shortcuts.
     fn slow_score(board: &Position) -> i32 {
         let us = board.side_to_move();
+        // The last number of pieces for each output but the last.
+        let output = [5, 9, 13, 17, 21, 25, 29].iter().filter(|&&n| board.occupied().len() > n).count();
         let mut sum = 0;
-        for (side, outputs) in [us, !us].into_iter().zip(&NETWORK.outputs) {
+        for (side, weights) in [us, !us].into_iter().zip(&NETWORK.outputs[output]) {
             for i in 0..HIDDEN {
                 let mut value = NETWORK.biases[i] as i64;
                 for sq in board.occupied() {
@@ -294,10 +318,10 @@ mod tests {
                     let turned = if side == Color::White { sq.index() } else { sq.index() ^ 56 };
                     value += NETWORK.inputs[other + 64 * piece + turned][i] as i64;
                 }
-                sum += value.clamp(0, 255).pow(2) * outputs[i] as i64;
+                sum += value.clamp(0, 255).pow(2) * weights[i] as i64;
             }
         }
-        ((sum / 255 + NETWORK.bias as i64) * SCALE / (255 * 64)) as i32
+        ((sum / 255 + NETWORK.output_biases[output] as i64) * SCALE / (255 * 64)) as i32
     }
 
     fn puzzles() -> impl Iterator<Item = Position> {
@@ -326,10 +350,75 @@ mod tests {
             ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 55, 41),
             ("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 1790, 1278),
             ("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1", -1691, -1192),
+            ("r4rk1/pp3ppp/2n5/3p4/3P4/2N5/PP3PPP/R4RK1 w - - 0 1", 34, 25),
+            ("4k3/pp3p2/4r3/8/8/4R3/PP3P2/4K1N1 b - - 0 1", -575, -394),
             ("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1", 30, 46),
         ] {
             let score = if cfg!(feature = "own-games") { own_games } else { normal };
             assert_eq!(Evaluator::new(0).evaluate(&fen.parse().unwrap(), 0), score, "{fen}");
+        }
+    }
+
+    #[test]
+    fn the_number_of_pieces_chooses_the_output() {
+        for (output, pieces) in [2..=5, 6..=9, 10..=13, 14..=17, 18..=21, 22..=25, 26..=29, 30..=32]
+            .into_iter()
+            .enumerate()
+        {
+            for pieces in pieces {
+                assert_eq!(output_for(pieces), output, "{pieces}");
+            }
+        }
+    }
+
+    /// A made-up network whose outputs differ, in the order of the file. The trainer's test
+    /// with this name has the same network and the same scores. Only the first 128 hidden
+    /// values are used, so the scores do not depend on `HIDDEN`.
+    #[test]
+    fn made_up_network() {
+        let row = |weight: &dyn Fn(usize) -> usize, middle: i16| -> Values {
+            std::array::from_fn(|i| if i < 128 { weight(i) as i16 - middle } else { 0 })
+        };
+        let mut file = Vec::new();
+        for input in 0..768 {
+            file.extend(row(&|i| (input * 7 + i * 13) % 61, 30));
+        }
+        file.extend(row(&|i| i * 5 % 101, 0));
+        for output in 0..8 {
+            for side in 0..2 {
+                file.extend(row(&|i| (output * 37 + side * 53 + i * 29) % 127, 63));
+            }
+        }
+        file.extend((0..8).map(|output| 1000 * output - 3000));
+
+        #[repr(align(64))]
+        struct Line(#[allow(dead_code)] [i16; 32]);
+        file.resize(file.len().next_multiple_of(32), 0);
+        let lines: Vec<Line> = file.as_chunks().0.iter().map(|line| Line(*line)).collect();
+        assert_eq!(size_of_val(&lines[..]), size_of::<Network>());
+        // Safety: the size and alignment are right, and any numbers are valid.
+        let network = unsafe { &*lines.as_ptr().cast::<Network>() };
+
+        for (fen, score) in [
+            ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", -5575),
+            ("r1bqkb1r/pppp1ppp/2n5/8/4n3/5N2/PPP2PPP/RNBQKB1R w KQkq - 0 1", 4673),
+            ("r1bq1rk1/ppp2ppp/8/3p4/3P4/8/PPP2PPP/R1BQ1RK1 b - - 0 1", 11500),
+            ("r4rk1/pp3ppp/2n5/3p4/3P4/2N5/PP3PPP/R4RK1 w - - 0 1", -10795),
+            ("4r1k1/pp3ppp/8/3p4/3P4/8/PP3PPP/4R1K1 b - - 0 1", 23837),
+            ("4k3/pp3p2/4r3/8/8/4R3/PP3P2/4K1N1 b - - 0 1", -9466),
+            ("4k3/p4r2/8/8/8/8/P4R2/4K3 w - - 0 1", 6317),
+            ("4k3/8/8/8/8/8/4P3/4K3 b - - 0 1", 1106),
+        ] {
+            let board: Position = fen.parse().unwrap();
+            let mut values = [network.biases; 2];
+            for inputs in Changes::new(&board, board.occupied()).as_slice() {
+                for side in 0..2 {
+                    for i in 0..HIDDEN {
+                        values[side][i] += network.inputs[inputs[side] as usize][i];
+                    }
+                }
+            }
+            assert_eq!(network.unscaled_score(&values, &board), score, "{fen}");
         }
     }
 
@@ -339,24 +428,29 @@ mod tests {
         for board in puzzles() {
             evaluator.evaluate(&board, 0);
             let [white, black] = &evaluator.plies[0].values;
-            assert_eq!(output(white, black), output_plain(white, black), "{board}");
+            for weights in &NETWORK.outputs {
+                assert_eq!(output(white, black, weights), output_plain(white, black, weights), "{board}");
+            }
         }
         for value in [i16::MIN, -1, 0, 1, 254, 255, 256, i16::MAX] {
             let values = std::array::from_fn(|i| if i % 3 == 0 { 255 } else { value });
-            assert_eq!(output(&values, &values), output_plain(&values, &values), "{value}");
+            for weights in &NETWORK.outputs {
+                assert_eq!(output(&values, &values, weights), output_plain(&values, &values, weights), "{value}");
+            }
         }
     }
 
     #[test]
     fn numbers_stay_in_range() {
         // The output weights allow the short multiplication in `output`.
-        let weights = NETWORK.outputs.as_flattened();
-        assert!(weights.iter().all(|w| (-127..=127).contains(w)));
-        // The sum is largest if the values are QA where the weight is positive and 0
-        // elsewhere, and smallest the other way around. Any part of it is in between.
-        for sign in [1, -1] {
-            let total: i64 = weights.iter().map(|&w| (sign * w as i64).max(0)).sum();
-            assert!(total * (QA * QA) as i64 <= i32::MAX as i64);
+        for weights in NETWORK.outputs.iter().map(|weights| weights.as_flattened()) {
+            assert!(weights.iter().all(|w| (-127..=127).contains(w)));
+            // The sum is largest if the values are QA where the weight is positive and 0
+            // elsewhere, and smallest the other way around. Any part of it is in between.
+            for sign in [1, -1] {
+                let total: i64 = weights.iter().map(|&w| (sign * w as i64).max(0)).sum();
+                assert!(total * (QA * QA) as i64 <= i32::MAX as i64);
+            }
         }
         // No 32 pieces can make a hidden value too large for an i16, also when up to 31
         // others are added before they are removed.
