@@ -364,7 +364,7 @@ impl Searcher {
             let (mut alpha, mut beta) =
                 if depth >= 5 { (score - window, score + window) } else { (-INF, INF) };
             let value = loop {
-                let v = self.pvs(board, depth, alpha.max(-INF), beta.min(INF), 0, false);
+                let v = self.pvs(board, depth, alpha.max(-INF), beta.min(INF), 0, false, false);
                 if self.stopped {
                     break v;
                 }
@@ -483,7 +483,14 @@ impl Searcher {
     /// <https://www.chessprogramming.org/Singular_Extensions>.
     ///
     /// Must be called before the position is added to `path`.
-    fn is_singular(&mut self, board: &Position, entry: Entry, depth: i32, ply: usize) -> bool {
+    fn is_singular(
+        &mut self,
+        board: &Position,
+        entry: Entry,
+        depth: i32,
+        ply: usize,
+        cut_node: bool,
+    ) -> bool {
         let score = entry.score as i32;
         if entry.mv.is_none()
             || depth < 8
@@ -495,10 +502,14 @@ impl Searcher {
         }
         let bound = score - params::singular();
         self.left_out = entry.mv;
-        let others = self.pvs(board, (depth - 1) / 2, bound - 1, bound, ply, false);
+        let others = self.pvs(board, (depth - 1) / 2, bound - 1, bound, ply, false, cut_node);
         !self.stopped && others < bound
     }
 
+    /// `cut_node`: whether some move is expected to beat beta here. That is so after a move
+    /// that is tried only to show that it is no better, and it alternates from ply to ply.
+    /// See <https://www.chessprogramming.org/Node_Types>.
+    #[allow(clippy::too_many_arguments)]
     fn pvs(
         &mut self,
         board: &Position,
@@ -507,6 +518,7 @@ impl Searcher {
         mut beta: i32,
         ply: usize,
         null_ok: bool,
+        cut_node: bool,
     ) -> i32 {
         // Taken here, so it applies to this position and not to those after it.
         let excluded = self.left_out.take();
@@ -609,7 +621,7 @@ impl Searcher {
                     let r = (params::null_move_100() + params::null_move_depth_100() * depth) / 100;
                     self.path.push(board.hash());
                     self.played[ply] = None;
-                    let s = -self.pvs(&next, depth - 1 - r, -beta, -beta + 1, ply + 1, false);
+                    let s = -self.pvs(&next, depth - 1 - r, -beta, -beta + 1, ply + 1, false, !cut_node);
                     self.path.pop();
                     if self.stopped {
                         return 0;
@@ -644,7 +656,7 @@ impl Searcher {
         // forced lines from keeping their full depth.
         let extend = match entry {
             Some(entry) if ply > 0 && !in_check && (ply as i32) < 2 * self.root_depth => {
-                self.is_singular(board, entry, depth, ply)
+                self.is_singular(board, entry, depth, ply, cut_node)
             }
             _ => false,
         };
@@ -695,7 +707,7 @@ impl Searcher {
             if i == 0 {
                 // The table move comes first, unless it belongs to another position.
                 let extension = (extend && Some(mv) == tt_move) as i32;
-                s = -self.pvs(&next, depth - 1 + extension, -beta, -alpha, ply + 1, true);
+                s = -self.pvs(&next, depth - 1 + extension, -beta, -alpha, ply + 1, true, !pv_node && !cut_node);
             } else {
                 // Late move reductions.
                 let mut r = 0;
@@ -705,14 +717,16 @@ impl Searcher {
                     r = (base as f32 / 100.0 + logs / (divisor as f32 / 100.0)) as i32;
                     r -= pv_node as i32 + gives_check as i32;
                     r += !improving as i32;
+                    // Where some move is expected to beat beta, the late ones rarely matter.
+                    r += cut_node as i32;
                     r = r.clamp(0, depth - 2);
                 }
-                s = -self.pvs(&next, depth - 1 - r, -alpha - 1, -alpha, ply + 1, true);
+                s = -self.pvs(&next, depth - 1 - r, -alpha - 1, -alpha, ply + 1, true, r > 0 || !cut_node);
                 if s > alpha && r > 0 {
-                    s = -self.pvs(&next, depth - 1, -alpha - 1, -alpha, ply + 1, true);
+                    s = -self.pvs(&next, depth - 1, -alpha - 1, -alpha, ply + 1, true, !cut_node);
                 }
                 if s > alpha && s < beta {
-                    s = -self.pvs(&next, depth - 1, -beta, -alpha, ply + 1, true);
+                    s = -self.pvs(&next, depth - 1, -beta, -alpha, ply + 1, true, false);
                 }
             }
             if ply == 0 {
@@ -1232,7 +1246,7 @@ mod tests {
         let board: Position = "4k3/8/8/3q4/8/8/8/3RK3 w - - 0 1".parse().unwrap();
         let take: Move = "d1d5".parse().unwrap();
         let mut s = at_depth(6);
-        let with = s.pvs(&board, 6, -INF, INF, 1, true);
+        let with = s.pvs(&board, 6, -INF, INF, 1, true, false);
         let data = |s: &Searcher| {
             let e = s.tt.load(board.hash()).unwrap();
             (e.mv, e.score, e.depth, e.bound == Bound::Exact)
@@ -1242,7 +1256,7 @@ mod tests {
 
         s.killers = [[None; 2]; MAX_PLY + 1];
         s.left_out = Some(take);
-        let without = s.pvs(&board, 6, -INF, INF, 1, true);
+        let without = s.pvs(&board, 6, -INF, INF, 1, true, false);
         assert!(without < with - 300, "{without} {with}");
         assert_ne!(s.played[1], Some((Piece::Rook, take.to)));
         assert_eq!(s.killers[1], [None; 2]);
@@ -1252,7 +1266,7 @@ mod tests {
         // Nor does it store an entry where there was none.
         let mut s = at_depth(6);
         s.left_out = Some(take);
-        s.pvs(&board, 6, -INF, INF, 1, true);
+        s.pvs(&board, 6, -INF, INF, 1, true, false);
         assert!(s.tt.load(board.hash()).is_none());
     }
 
@@ -1268,18 +1282,18 @@ mod tests {
         // Taking the queen is much better than anything else.
         let board: Position = "4k3/8/8/3q4/8/8/8/3RK3 w - - 0 1".parse().unwrap();
         let good = entry("d1d5", 400);
-        assert!(s.is_singular(&board, good, 8, 1));
+        assert!(s.is_singular(&board, good, 8, 1, false));
         // Too shallow, too old, only an upper bound, or a mate score.
-        assert!(!s.is_singular(&board, good, 7, 1));
-        assert!(!s.is_singular(&board, Entry { depth: 4, ..good }, 8, 1));
-        assert!(!s.is_singular(&board, Entry { bound: Bound::Upper, ..good }, 8, 1));
-        assert!(!s.is_singular(&board, entry("d1d5", (MATE - 5) as i16), 8, 1));
+        assert!(!s.is_singular(&board, good, 7, 1, false));
+        assert!(!s.is_singular(&board, Entry { depth: 4, ..good }, 8, 1, false));
+        assert!(!s.is_singular(&board, Entry { bound: Bound::Upper, ..good }, 8, 1, false));
+        assert!(!s.is_singular(&board, entry("d1d5", (MATE - 5) as i16), 8, 1, false));
         // Many moves are about as good as the table move.
-        assert!(!s.is_singular(&Position::default(), entry("e2e4", 0), 8, 1));
+        assert!(!s.is_singular(&Position::default(), entry("e2e4", 0), 8, 1, false));
         // The only legal move is singular, and leaving it out is not stalemate.
         let board: Position = "7k/8/8/8/8/1r6/7p/K7 w - - 0 1".parse().unwrap();
         assert_eq!(board.legal_moves().len(), 1);
-        assert!(s.is_singular(&board, entry("a1a2", -900), 8, 1));
+        assert!(s.is_singular(&board, entry("a1a2", -900), 8, 1, false));
     }
 
     #[test]
@@ -1386,7 +1400,7 @@ mod tests {
             let raw = s.evaluator.evaluate(&board, 1);
             let filled = (average * Corrections::UNIT) as i16;
             s.corrections.0.iter_mut().flatten().for_each(|side| side.fill(filled));
-            let score = s.pvs(&board, 1, -INF, INF, 1, true);
+            let score = s.pvs(&board, 1, -INF, INF, 1, true, false);
             assert_eq!(s.evals[1], Some(raw + average));
 
             let mut want = Corrections::new();
@@ -1413,7 +1427,7 @@ mod tests {
             let mut s = at_depth(1);
             let raw = s.evaluator.evaluate(&board, 1);
             // One ply deep: a check already extends the search by one.
-            let score = s.pvs(&board, !in_check as i32, -INF, INF, 1, true);
+            let score = s.pvs(&board, !in_check as i32, -INF, INF, 1, true, false);
             assert!(score != raw && score.abs() < MATE_BOUND, "{fen} {score} {raw}");
             assert!(!has_corrections(&s), "{fen}");
         }
