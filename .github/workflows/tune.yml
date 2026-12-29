@@ -5,7 +5,7 @@
 #   tuning/settings.txt  the network (normal or own-games), the time, and pairs for each job
 #
 # Each of the 8 rounds plays games in 10 jobs with the same numbers, and then changes them.
-# GitHub runs at most 20 jobs at a time, so this leaves room for a match and the tests.
+# GitHub runs at most 20 jobs at a time, and a match uses 18, so together they are slower.
 #
 # A pull request that changes the workflow plays a few games, to check that it still works.
 name: Tuning

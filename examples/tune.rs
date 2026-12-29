@@ -35,8 +35,9 @@ const HEAD_START: f64 = 0.1;
 /// The step after the last pair, as a share of the range of a number.
 const LAST_STEP: f64 = 0.05;
 /// The change after the last pair, for each game won by more than the other side, as a share
-/// of the step.
-const LAST_CHANGE: f64 = 0.002;
+/// of the step. In a simulation of 10,000 to 15,000 pairs with 20 numbers, half of this left
+/// more to gain, and four times as much let luck move the numbers too far.
+const LAST_CHANGE: f64 = 0.004;
 
 #[derive(Clone, Debug, PartialEq)]
 struct Number {
