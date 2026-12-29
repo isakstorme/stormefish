@@ -146,3 +146,12 @@ each, balanced openings, each played with both colours. Stockfish was the offici
 (x86-64, using AVX2 and BMI2).
 
 0 wins, 35 draws, 65 losses (17.5%): -269 Elo (95% -333 to -218). No losses on time.
+
+## 2026-12-29, v4.4 against Trinity 1.2.0
+
+200 games on the laptop at 10+0.1, while the bot could also play: 1 thread and 64 MB of hash
+each, balanced openings, each played with both colours. Trinity was the official release
+(x86-64-v3).
+
+8 wins, 124 draws, 68 losses (35.0%): -108 Elo (95% -137 to -80). No losses on time. The
+forecast was 37 to 47%.
