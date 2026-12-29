@@ -2,10 +2,11 @@
 # Trains a network on an NVIDIA graphics card, for example on Kaggle.
 #
 #   training/train.sh <name> <output folder> <superbatches> <games.bin>...
-#   training/train.sh <name> <output folder> <superbatches> leela
+#   training/train.sh <name> <output folder> <superbatches> leela|leela-bt4
 #
-# "leela" downloads games of Leela Chess Zero (10.8 GB) instead of using our own. Their
-# licence is in training/README.md. LEELA_GB takes only the first part, for a trial.
+# "leela" downloads games of Leela Chess Zero (10.8 GB) instead of using our own, and
+# "leela-bt4" newer ones (28 GB), scored again by a stronger network. Their licence is in
+# training/README.md. LEELA_GB takes only the first part of the first file, for a trial.
 #
 # HIDDEN is the number of hidden values (default 128). KING_BUCKETS=yes gives each area in
 # src/king_buckets.rs its own input weights (default no). RESULT_SHARE is how much of the
@@ -18,10 +19,12 @@
 # Mixed positions and checkpoints go to $WORK (default /tmp/training), and the finished
 # network to <output folder>/<name>-<hidden>/<name>-<hidden>.bin.
 set -euo pipefail
-[[ $# -ge 4 ]] || { echo "usage: $0 <name> <output folder> <superbatches> <games.bin>...|leela" >&2; exit 2; }
-# This revision, so that every training uses the same file.
-leela_url=https://huggingface.co/datasets/official-stockfish/master-binpacks/resolve/1e095a758c630bc58d0b6dac4da44fcd38ac89c2/test80-2022-08-aug-16tb7p.v6-dd.min.binpack
-leela_gb=${LEELA_GB:-11}
+[[ $# -ge 4 ]] || { echo "usage: $0 <name> <output folder> <superbatches> <games.bin>...|leela|leela-bt4" >&2; exit 2; }
+# These revisions, so that every training uses the same files.
+leela=(https://huggingface.co/datasets/official-stockfish/master-binpacks/resolve/1e095a758c630bc58d0b6dac4da44fcd38ac89c2/test80-2022-08-aug-16tb7p.v6-dd.min.binpack)
+bt4=https://huggingface.co/datasets/xushawn/test80-bt4-relabel/resolve/9945c84208fed94cc3ff7b6c19fdcc60d56f3ce1/test80-2024
+leela_bt4=("$bt4"-{01-jan,02-feb,03-mar}-2tb7p.min-v2.v6.relabel-BT4-tf13tune-histfix.binpack)
+leela_gb=${LEELA_GB:-}
 name=$1 output=$(realpath -m "$2") superbatches=$3
 shift 3
 hidden=${HIDDEN:-128} king_buckets=${KING_BUCKETS:-no} result_share=${RESULT_SHARE:-0.3} first_rate=${FIRST_RATE:-0.001} last_rate=${LAST_RATE:-0.00001}
@@ -34,12 +37,14 @@ hidden=${HIDDEN:-128} king_buckets=${KING_BUCKETS:-no} result_share=${RESULT_SHA
     || { echo "RESULT_SHARE must be from 0 to 1, such as 0.1, not '$result_share'" >&2; exit 2; }
 [[ $superbatches =~ ^[1-9][0-9]*$ ]] \
     || { echo "superbatches must be a number, not '$superbatches'" >&2; exit 2; }
-[[ $leela_gb =~ ^[1-9][0-9]*$ ]] || { echo "LEELA_GB must be a whole number, not '$leela_gb'" >&2; exit 2; }
+[[ $leela_gb =~ ^([1-9][0-9]*)?$ ]] || { echo "LEELA_GB must be a whole number, not '$leela_gb'" >&2; exit 2; }
 network=$name-$hidden # the trainer names its checkpoints the same way
-games=()
-if [[ $* != leela ]]; then
-    for file in "$@"; do games+=("$(realpath -e "$file")"); done
-fi
+games=() urls=()
+case $* in
+    leela) urls=("${leela[@]}") ;;
+    leela-bt4) urls=("${leela_bt4[@]}") ;;
+    *) for file in "$@"; do games+=("$(realpath -e "$file")"); done ;;
+esac
 work=$(realpath -m "${WORK:-/tmp/training}")
 for old in "$output/$network" "$work/checkpoints/$network"-*; do
     [[ ! -e $old ]] || { echo "$old already exists: remove it or choose another name" >&2; exit 1; }
@@ -77,7 +82,10 @@ if [[ ${#games[@]} -gt 0 ]]; then
 else
     data=$work/data-leela
     df -h "$work"
-    curl -sSfL --range "0-$((leela_gb * 1000000000 - 1))" "$leela_url" | "$trainer" prepare-leela "$data"
+    first_part=()
+    [[ -z $leela_gb ]] || { first_part=(--range "0-$((leela_gb * 1000000000 - 1))") urls=("${urls[0]}"); }
+    # Whole files after each other are again a valid file.
+    curl -sSfL --fail-early "${first_part[@]}" "${urls[@]}" | "$trainer" prepare-leela "$data"
 fi
 "$trainer" train "$data" "$name" "$hidden" "$king_buckets" "$result_share" "$superbatches" "$first_rate" "$last_rate"
 mapfile -t networks < <(ls -v checkpoints/"$network"-*/quantised.bin)
