@@ -11,6 +11,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+#[cfg(feature = "tune")]
+use crate::params;
 use crate::position::Position;
 use crate::search::Searcher;
 use crate::searched_book::SearchedBook;
@@ -72,6 +74,10 @@ pub fn run() {
                 println!(
                     "option name Move Overhead type spin default {DEFAULT_OVERHEAD_MS} min 0 max 5000"
                 );
+                #[cfg(feature = "tune")]
+                for (name, value, min, max) in params::all() {
+                    println!("option name {name} type spin default {value} min {min} max {max}");
+                }
                 println!("uciok");
             }
             Some(&"isready") => println!("readyok"),
@@ -145,6 +151,8 @@ impl Engine {
                     self.overhead = Duration::from_millis(ms.min(5000));
                 }
             }
+            #[cfg(feature = "tune")]
+            _ if value.parse().is_ok_and(|value| params::set(&name, value)) => {}
             _ => println!("info string unknown option {name}"),
         }
     }

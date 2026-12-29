@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use crate::bitboard::BitBoard;
 use crate::eval::{PIECE_VALUE, insufficient_material};
 use crate::network::{Evaluator, MAX_SCORE};
+use crate::params;
 use crate::position::Position;
 use crate::time::{Limits, patience, ponder_deadline};
 use crate::tt::{Bound, Entry, Table};
@@ -20,9 +21,6 @@ const MAX_PLY: usize = 120;
 /// Quiet moves are ordered by the sum of three history scores, which must stay
 /// below the killer moves (80,000).
 const HISTORY_MAX: i32 = 16_384;
-/// The table move is singular if every other move scores more than this many
-/// centipawns below its table score.
-const SINGULAR_MARGIN: i32 = 80;
 /// The static evaluation is corrected by at most this many centipawns.
 const CORRECTION_MAX: i32 = 64;
 const _: () = assert!(
@@ -362,7 +360,7 @@ impl Searcher {
         for depth in 1..=max_depth {
             self.root_best = None;
             self.root_depth = depth;
-            let mut window = 25;
+            let mut window = params::window();
             let (mut alpha, mut beta) =
                 if depth >= 5 { (score - window, score + window) } else { (-INF, INF) };
             let value = loop {
@@ -495,7 +493,7 @@ impl Searcher {
         {
             return false;
         }
-        let bound = score - SINGULAR_MARGIN;
+        let bound = score - params::singular();
         self.left_out = entry.mv;
         let others = self.pvs(board, (depth - 1) / 2, bound - 1, bound, ply, false);
         !self.stopped && others < bound
@@ -589,7 +587,7 @@ impl Searcher {
         // moves when one is excluded.
         if !pv_node && !in_check && beta.abs() < MATE_BOUND && excluded.is_none() {
             // Razoring: so far behind that only captures could help.
-            if depth <= 2 && eval + 250 * depth <= alpha {
+            if depth <= 2 && eval + params::razoring() * depth <= alpha {
                 let q = self.quiesce(board, alpha, alpha + 1, ply);
                 if q <= alpha {
                     return q;
@@ -597,7 +595,8 @@ impl Searcher {
             }
             // Reverse futility: far enough ahead that a quiet move will hold beta.
             // Being ahead and still improving is safer, so it needs less.
-            let margin = if improving { 60 } else { 80 };
+            let margin =
+                if improving { params::reverse_futility_improving() } else { params::reverse_futility() };
             if depth <= 6 && eval - margin * depth >= beta {
                 return eval;
             }
@@ -607,7 +606,7 @@ impl Searcher {
                 & !(board.pieces(Piece::Pawn) | board.pieces(Piece::King));
             if null_ok && depth >= 3 && eval >= beta && !heavy.is_empty() {
                 if let Some(next) = board.null_move() {
-                    let r = 3 + depth / 4;
+                    let r = (params::null_move_100() + params::null_move_depth_100() * depth) / 100;
                     self.path.push(board.hash());
                     self.played[ply] = None;
                     let s = -self.pvs(&next, depth - 1 - r, -beta, -beta + 1, ply + 1, false);
@@ -671,20 +670,21 @@ impl Searcher {
             if quiet && !pv_node && !in_check && !gives_check && best > -MATE_BOUND {
                 // Late quiet moves at low depth, or quiet moves in a hopeless
                 // position, very rarely change the result.
-                let limit = 4 + depth * depth * 2;
+                let limit =
+                    (params::late_moves_100() + params::late_moves_depth_100() * depth * depth) / 100;
                 let limit = if improving { limit } else { limit / 2 };
                 if depth <= 4 && (self.quiets.len() - first_quiet) as i32 > limit {
                     continue;
                 }
-                if depth <= 5 && eval + 100 + 100 * depth <= alpha {
+                if depth <= 5 && eval + params::futility() + params::futility_depth() * depth <= alpha {
                     continue;
                 }
             }
 
             // Moves that lose material by static exchange, at low depth.
             if !pv_node && !in_check && !gives_check && i > 0 && depth <= 6 && best > -MATE_BOUND {
-                let margin = if quiet { -60 * depth } else { -100 * depth };
-                if score < CAPTURE && see(board, mv) < margin {
+                let loss = if quiet { params::quiet_loss() } else { params::capture_loss() };
+                if score < CAPTURE && see(board, mv) < -loss * depth {
                     continue;
                 }
             }
@@ -700,7 +700,9 @@ impl Searcher {
                 // Late move reductions.
                 let mut r = 0;
                 if quiet && depth >= 3 && i >= 3 && !in_check {
-                    r = (0.5 + (depth as f32).ln() * (i as f32).ln() / 2.0) as i32;
+                    let (base, divisor) = (params::reduction_100(), params::reduction_divisor_100());
+                    let logs = (depth as f32).ln() * (i as f32).ln();
+                    r = (base as f32 / 100.0 + logs / (divisor as f32 / 100.0)) as i32;
                     r -= pv_node as i32 + gives_check as i32;
                     r += !improving as i32;
                     r = r.clamp(0, depth - 2);
@@ -832,7 +834,8 @@ impl Searcher {
             let (score, mv) = pick(&mut self.moves[first..end], i);
             if !in_check {
                 // Even winning the piece outright would not reach alpha.
-                if mv.promotion.is_none() && stand_pat + victim_value(board, mv) + 200 <= alpha {
+                if mv.promotion.is_none() && stand_pat + victim_value(board, mv) + params::quiescence_futility() <= alpha
+                {
                     continue;
                 }
                 // Only losing captures are left.
@@ -875,7 +878,7 @@ impl Searcher {
             self.killers[ply][1] = self.killers[ply][0];
             self.killers[ply][0] = Some(mv);
         }
-        let bonus = (depth * depth * 16).min(1200);
+        let bonus = (depth * depth * params::history()).min(params::history_limit());
         let us = board.side_to_move();
         let earlier = self.earlier(ply);
         let mut update = |m: Move, delta: i32| {

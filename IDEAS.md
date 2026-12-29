@@ -325,9 +325,10 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       - Then tune the numbers automatically with SPSA: change all of them a little at
         random, play a few games, move towards the side that wins, and repeat. It
         takes tens of thousands of fast games, so run it in the cloud. Confirm the
-        result with a match.
+        result with a match. The program is there (`scripts/cloud_tune.sh`).
       - Tuned numbers fit the network they were tuned with, so this is where the normal
         and the `own-games` version should go separate ways: each with numbers of its own.
+        Decided on 2026-12-29: two lists in `src/params.rs`, and everything else shared.
       - After that, play the ideas again that lost or gained nothing with an earlier
         network: multi-cut, extending by two plies, and capture history. The search and
         the evaluation depend on each other, so improve them in turns.

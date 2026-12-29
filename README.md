@@ -364,6 +364,20 @@ One test runs at a time. GitHub's
 allow its computers for testing the project itself, without an unreasonable load. So
 start with `--quick`, and do not use them for anything else, such as making training data.
 
+### Tuning the numbers in the search
+
+`src/params.rs` holds the numbers that decide what the search leaves out, such as margins
+in centipawns. The normal version and the `own-games` version each have their own list.
+`examples/tune.rs` improves them with games: it moves all of them a little at random, lets
+both directions play each other, and moves towards the winner. This is done on GitHub:
+
+```sh
+scripts/cloud_tune.sh start <name> 10000    # pairs of games: about 40 computer hours
+scripts/cloud_tune.sh show <name>           # the numbers so far
+```
+
+Then write the new numbers into `src/params.rs`, and test that as any other change.
+
 ### Rating against Stockfish
 
 `scripts/gauntlet.sh` plays Stockfish at 2000, 2400 and 2800 and estimates
@@ -436,6 +450,7 @@ This uses every thread and makes about 3 million positions an hour on a laptop w
 | `src/main.rs` | Starts the engine, the bench or perft |
 | `openings/lichess.txt` | Starting positions for test matches |
 | `examples/build_book.rs` | Builds a book of searched positions |
+| `examples/tune.rs` | Tunes the numbers in `src/params.rs` with games |
 
 ## Credits
 
