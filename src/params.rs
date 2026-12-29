@@ -61,8 +61,8 @@ params! {
     null_move_100: 325, 300, 100..=600;
     null_move_depth_100: 28, 25, 0..=60;
     /// Futility pruning, and what each ply of depth adds.
-    futility: 91, 100, 0..=400;
-    futility_depth: 95, 100, 20..=300;
+    futility: 182, 100, 0..=400;
+    futility_depth: 190, 100, 20..=300;
     /// Late move pruning: the number of quiet moves, and what depth squared adds.
     late_moves_100: 396, 400, 0..=1200;
     late_moves_depth_100: 179, 200, 50..=600;
