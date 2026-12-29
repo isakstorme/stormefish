@@ -31,7 +31,7 @@ mod chosen {
     macro_rules! network_file { () => { "network.bin" }; }
     /// The number of hidden values, for each side. For a network of another size, change
     /// this and replace the file: see training/README.md.
-    pub const HIDDEN: usize = 1024;
+    pub const HIDDEN: usize = 1536;
     /// 1 for a network without king buckets, or `king_buckets::COUNT`.
     pub const BUCKETS: usize = crate::king_buckets::COUNT;
     /// Converts the output to centipawns. Training used 400, but this network then gives
@@ -533,13 +533,13 @@ mod tests {
     fn known_scores() {
         for (fen, normal, own_games) in [
             ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 28, 42),
-            ("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 1104, 1077),
-            ("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1", -1030, -867),
-            ("r4rk1/pp3ppp/2n5/3p4/3P4/2N5/PP3PPP/R4RK1 w - - 0 1", 28, 24),
-            ("4k3/pp3p2/4r3/8/8/4R3/PP3P2/4K1N1 b - - 0 1", -524, -432),
-            ("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1", -6, 510),
-            ("2k4r/ppp5/8/8/8/8/1K3PPP/R7 w - - 0 1", -8, 6),
-            ("8/5k2/3p4/8/3K4/4P3/8/8 b - - 0 1", -6, -191),
+            ("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 863, 1077),
+            ("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1", -853, -867),
+            ("r4rk1/pp3ppp/2n5/3p4/3P4/2N5/PP3PPP/R4RK1 w - - 0 1", 21, 24),
+            ("4k3/pp3p2/4r3/8/8/4R3/PP3P2/4K1N1 b - - 0 1", -514, -432),
+            ("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1", 105, 510),
+            ("2k4r/ppp5/8/8/8/8/1K3PPP/R7 w - - 0 1", -6, 6),
+            ("8/5k2/3p4/8/3K4/4P3/8/8 b - - 0 1", -1, -191),
         ] {
             let score = if cfg!(feature = "own-games") { own_games } else { normal };
             assert_eq!(Evaluator::new(0).evaluate(&fen.parse().unwrap(), 0), score, "{fen}");
