@@ -67,7 +67,7 @@ Largest possible gain first:
 | 2026-12-28 | `own-games`: the same with no weight at all on the result (256), and 512 hidden values with 10%. Each against the network with 256 and 10% | -20 to +15 for no weight, -15 to +20 for 512 | Training | |
 | 2026-12-29 | Release match of v4.4: `release-v4.4` against v4.3 at 20+0.2. New: a network with 8 trained outputs, less weight on the result and king buckets | +30 to +55 | **+37 (+27 to +46)**, 1,008 games, no losses on time | Less than the changes added up (+52): 79% draws |
 | 2026-12-29 | Rating of v4.4 on the CCRL scale (v4.3: 3568) | 3590 to 3620 | **3609 ± 13**, 1,020 games | |
-| 2026-12-29 | Release match of v4.4 built with `own-games`, against v4.3 at 5+0.05 | +35 to +60 | **+75 (+62 to +88)**, 1,008 games, no losses on time | More than its new network alone (+50) |
+| 2026-12-29 | Release match of v4.4 built with `own-games`, against v4.3 at 5+0.05 | +35 to +60 | **+75 (+62 to +88)**, 1,008 games, no losses on time | The same change as the full test of its network (+50), so the gain is probably between the two |
 
 ## Merged without a match
 
