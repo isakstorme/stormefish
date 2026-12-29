@@ -468,3 +468,9 @@ This uses every thread and makes about 3 million positions an hour on a laptop w
   on Leela's games, choosing the network's output by the number of pieces, and developing
   with several AI agents whose changes must win a match. These ideas come from its
   documentation; no code was copied.
+- The piece-square tables in `src/eval.rs` are the published
+  [PeSTO](https://www.chessprogramming.org/PeSTO%27s_Evaluation_Function) values by Ronald
+  Friederich. Only the test tools still use them, not the engine when it plays.
+- [cozy-chess](https://crates.io/crates/cozy-chess): early versions used this library for
+  the moves. Stormefish now has its own code for this, with a similar interface, and is
+  compared with cozy-chess in the tests.

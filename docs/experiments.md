@@ -71,6 +71,7 @@ Largest possible gain first:
 | 2026-12-29 | Openings in which one side is 0.8 to 1.2 pawns better (`unbalanced-openings`), to need fewer games. The matches of the king buckets (`96dfe2b` against the commit before) and of the 8 outputs (`82c3754` against the commit before) again at 5+0.05, with the new list. Compared: how many standard errors the gain is above 0, for the same number of games. With balanced openings, counted in pairs: 6.5 after 1,008 games and 3.9 after 2,016, both with 72% draws | 45 to 60% draws, and 10 to 40% more standard errors | 51 and 52% draws. King buckets +42 (+27 to +57), **6.8** standard errors; 8 outputs +13 (+2 to +23), **3.0**. Each of these numbers is uncertain by about 1 | Not merged: no sign that fewer games are needed, so the balanced list stays. The new list is kept on its branch |
 | 2026-12-29 | The same network as in v4.4, trained on newer Leela games with scores by a stronger Leela network (`leela-bt4`: 28 GB instead of 11, three times as many openings), against the one in v4.4 | +10 to +35 | Training | |
 | 2026-12-29 | Tune the 18 numbers of the search in `src/params.rs` with SPSA, for the normal network of v4.4: 12,000 pairs of games at 5+0.05 (`tuning/normal-1`), then a match against the untuned numbers | +5 to +20 | Tuning | |
+| 2026-12-29 | 1536 hidden values instead of 1024, trained on the same newer Leela games (`leela-bt4-1536`), against the best network with 1024 | -10 to +25: more knowledge, but slower | Training | |
 
 ## Merged without a match
 
