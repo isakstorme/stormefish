@@ -330,7 +330,8 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
         (-70 to +24). Not tried: exchange pruning, reverse futility pruning, the
         reduction without a table move, and wider margins. Trinity reports about +60
         each from removing razoring and quiescence futility pruning.
-        Next after the first tuning (2026-12-29): try both again, with the present network.
+        Both tried again on 2026-12-29 with the present network: without quiescence futility
+        +12 (merged), without razoring -16.
       - Then tune the numbers automatically with SPSA: change all of them a little at
         random, play a few games, move towards the side that wins, and repeat. It
         takes tens of thousands of fast games, so run it in the cloud. Confirm the
