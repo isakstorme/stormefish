@@ -23,7 +23,7 @@ on:
       ponder: { description: Both engines think in the opponent's time, type: boolean, default: false }
       id: { description: Any text to recognise the run by, required: true, default: by hand }
   pull_request:
-    paths: ['.github/workflows/match*.yml', scripts/cloud_round.sh, examples/match.rs]
+    paths: ['.github/workflows/match*.yml', scripts/cloud_round.sh, examples/match.rs, 'examples/games/**']
 
 permissions:
   contents: read

@@ -228,6 +228,13 @@ The first network, with 128 values and trained on Stormefish's own games, beat t
 hand-written evaluation by 322 Elo at 5+0.05, and was also faster.
 Tests check that the scores are the same as those of a slow and simple calculation.
 
+### `src/params.rs`: the numbers of the search
+
+The margins and limits in the search are in one list, with a column for each network,
+because they depend on the scores that it gives. `examples/tune.rs` tunes them with games by
+[SPSA](https://www.chessprogramming.org/SPSA) (J. C. Spall, 1992). Only a build with the
+feature `tune` can change them while running; otherwise they are constants.
+
 ### `src/eval.rs`: what is left of the hand-written evaluation
 
 Before the network, positions were scored with rules written by hand: material, pawn

@@ -1,0 +1,101 @@
+# Tunes the numbers in src/params.rs with games on GitHub's computers (examples/tune.rs).
+# Start it with scripts/cloud_tune.sh, which pushes a branch `tuning/...` with two files:
+#
+#   tuning/state.txt     the numbers so far, and the pairs of games played
+#   tuning/settings.txt  the network (normal or own-games), the time, and pairs for each job
+#
+# Each of the 8 rounds plays games in 10 jobs with the same numbers, and then changes them.
+# GitHub runs at most 20 jobs at a time, so this leaves room for a match and the tests.
+#
+# A pull request that changes the workflow plays a few games, to check that it still works.
+name: Tuning
+on:
+  push:
+    branches: ['tuning/**']
+  pull_request:
+    paths: ['.github/workflows/tune*.yml', examples/tune.rs, 'examples/games/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tuning-${{ github.event_name == 'pull_request' && github.ref || 'cloud' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      jobs: ${{ steps.build.outputs.jobs }}
+    env:
+      CHECK: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - name: Build the engine and the tuner
+        id: build
+        run: |
+          mkdir out
+          jobs='[1,2,3,4,5,6,7,8,9,10]'
+          if [[ $CHECK == true ]]; then
+              mkdir -p tuning
+              echo 'normal 0.5+0.005 2' > tuning/settings.txt
+              jobs='[1,2]'
+          fi
+          read -r network time pairs < tuning/settings.txt
+          case $network in
+              normal) features=tune ;;
+              own-games) features=tune,own-games ;;
+              *) echo "unknown network: $network"; exit 1 ;;
+          esac
+          [[ $time =~ ^[0-9.]+\+[0-9.]+$ && $pairs =~ ^[0-9]+$ ]] || { echo "bad settings"; exit 1; }
+          cargo build --release --locked --quiet --features "$features" --bin stormefish --example tune
+          cp target/release/stormefish target/release/examples/tune openings/lichess.txt out/
+          [[ $CHECK != true ]] || out/tune start 32 > tuning/state.txt
+          cp tuning/*.txt out/
+          out/tune show out/state.txt
+          echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with: { name: engine, path: out/, retention-days: 7 }
+      - uses: actions/upload-artifact@v7
+        with: { name: state-0, path: out/state.txt, retention-days: 90 }
+
+  round1:
+    needs: build
+    uses: ./.github/workflows/tune-round.yml
+    with: { round: 1, before: 0, jobs: '${{ needs.build.outputs.jobs }}' }
+
+  round2:
+    needs: [build, round1]
+    uses: ./.github/workflows/tune-round.yml
+    with: { round: 2, before: 1, jobs: '${{ needs.build.outputs.jobs }}' }
+
+  round3:
+    needs: [build, round2]
+    uses: ./.github/workflows/tune-round.yml
+    with: { round: 3, before: 2, jobs: '${{ needs.build.outputs.jobs }}' }
+
+  round4:
+    needs: [build, round3]
+    uses: ./.github/workflows/tune-round.yml
+    with: { round: 4, before: 3, jobs: '${{ needs.build.outputs.jobs }}' }
+
+  round5:
+    needs: [build, round4]
+    uses: ./.github/workflows/tune-round.yml
+    with: { round: 5, before: 4, jobs: '${{ needs.build.outputs.jobs }}' }
+
+  round6:
+    needs: [build, round5]
+    uses: ./.github/workflows/tune-round.yml
+    with: { round: 6, before: 5, jobs: '${{ needs.build.outputs.jobs }}' }
+
+  round7:
+    needs: [build, round6]
+    uses: ./.github/workflows/tune-round.yml
+    with: { round: 7, before: 6, jobs: '${{ needs.build.outputs.jobs }}' }
+
+  round8:
+    needs: [build, round7]
+    uses: ./.github/workflows/tune-round.yml
+    with: { round: 8, before: 7, jobs: '${{ needs.build.outputs.jobs }}' }

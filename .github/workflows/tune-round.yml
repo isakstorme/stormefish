@@ -1,0 +1,60 @@
+# One round of tuning: many jobs play games with the same numbers, then the changes are
+# added up. Called by tune.yml.
+name: Tuning round
+on:
+  workflow_call:
+    inputs:
+      round: { type: number, required: true }
+      before: { type: number, required: true } # the round before, or 0
+      jobs: { type: string, required: true } # a JSON list, one number for each job
+
+permissions:
+  contents: read
+
+jobs:
+  play:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      matrix:
+        job: ${{ fromJSON(inputs.jobs) }}
+    env:
+      CHANGES: changes-${{ inputs.round }}-${{ matrix.job }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: engine }
+      - uses: actions/download-artifact@v8
+        with: { name: 'state-${{ inputs.before }}', path: now }
+      - name: Play
+        run: |
+          chmod +x tune stormefish
+          read -r _ time pairs < settings.txt
+          # Half the threads, so that games do not share a processor core.
+          threads=$(( $(nproc) / 2 > 0 ? $(nproc) / 2 : 1 ))
+          ./tune play now/state.txt "$pairs" ./stormefish "$time" "$threads" lichess.txt > "$CHANGES.txt"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.CHANGES }}
+          path: ${{ env.CHANGES }}.txt
+          retention-days: 30
+
+  add:
+    needs: play
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      ROUND: ${{ inputs.round }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: engine }
+      - uses: actions/download-artifact@v8
+        with: { name: 'state-${{ inputs.before }}', path: now }
+      - uses: actions/download-artifact@v8
+        with: { pattern: 'changes-${{ inputs.round }}-*', path: changes, merge-multiple: true }
+      - name: Add up
+        run: |
+          chmod +x tune
+          ./tune add now/state.txt changes/*.txt > state.txt
+          { echo "### Round $ROUND"; ./tune show state.txt; } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with: { name: 'state-${{ inputs.round }}', path: state.txt, retention-days: 90 }

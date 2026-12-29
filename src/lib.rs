@@ -5,6 +5,7 @@ pub mod eval;
 mod king_buckets;
 pub mod movegen;
 pub mod network;
+pub mod params;
 pub mod perft;
 pub mod pgn;
 pub mod position;
