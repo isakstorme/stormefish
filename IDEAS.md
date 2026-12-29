@@ -60,6 +60,13 @@ The bench command below can confirm that, so build it first.
 - [ ] **Listed by CCRL:** after the neural network, ask the CCRL testers to rate a
       release. It needs ready-made programs, also for Windows, and an engine that
       never crashes or loses on time.
+- [ ] **Compare the code with other engines**, before asking CCRL to test Stormefish: a
+      program compares it with Stockfish and a few engines in Rust, and shows only how similar
+      they are, never their code. Rewrite a part that stands out. See `ORIGINS.md`.
+- [ ] **Better opponents for the rating**, before v4.5: 8 to 10 engines from about 3500 to 3750
+      on the CCRL blitz list, as many above Stormefish as below. With weaker opponents the
+      estimate comes out too high. The user wants to know the real strength soon, but has not
+      yet said to start (2026-12-29).
 - [ ] **Gauntlet in Cute Chess:** measure Stormefish against many other engines, in a
       program that testers use too. The user wants this soon, but not yet (2026-12-28). It
       also checks for illegal moves, crashes and losses on time with 40 moves per period,
