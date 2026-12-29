@@ -79,7 +79,7 @@ Largest possible gain first:
 | 2026-12-29 | Search without the reduction of a ply when the table has no move (`no-iir`) | -15 to +10 | Bench 4.70M to 9.81M nodes. **-20 (-31 to -8)** in the quick test, 1,008 games, lost | Dropped |
 | 2026-12-29 | `own-games`: the removed futility pruning of captures (6d29bfb against 1810da0), which was tested only with the normal network | 0 to +40 | **+26 (+14 to +39)** in the quick test, 1,008 games | It helps this version too, so it stays removed in both |
 | 2026-12-29 | The same network trained on Leela's games of August and September 2022 (`leela-2022`), 100 superbatches instead of 120 to fit in the free time, against the one in v4.4 (August only) | -10 to +12: more different games of the kind that worked, but a shorter training | Training | |
-| 2026-12-29 | Late move reductions by the history of the move (`lmr-history`): up to two plies less or more, one for each 8,192 points | 0 to +12 | Bench 4.70M to 5.53M nodes. **+7 (-1 to +15)** in the quick test, 2,016 games. Full test running, at most 2,016 games to stay within the daily limit | |
+| 2026-12-29 | Late move reductions by the history of the move (`lmr-history`): up to two plies less or more, one for each 8,192 points | 0 to +12 | Bench 4.70M to 5.53M nodes. **+7 (-1 to +15)** in the quick test, 2,016 games. Full test running, at most about 4,000 games | |
 | 2026-12-29 | Late move reductions also for captures that lose material, half as much (`lmr-captures`) | -3 to +8 | Bench 4.70M to 4.52M nodes. **-8 (-20 to +3)** in the quick test, 1,008 games | Dropped |
 | 2026-12-29 | Late move reductions: one ply more where a cutoff is expected (`lmr-cut-node`) | -3 to +12 | Bench 4.70M to 4.65M nodes. Quick test waiting | |
 
