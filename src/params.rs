@@ -51,8 +51,6 @@ macro_rules! params {
 // Name: value in the normal build, value with own-games, and the limits for the tuning.
 // Scores are in centipawns. Names ending in `_100` are in hundredths.
 params! {
-    /// Razoring, for each ply of depth.
-    razoring: 233, 250, 50..=700;
     /// Reverse futility pruning, for each ply of depth.
     reverse_futility: 83, 80, 20..=200;
     /// The same when the position is improving.

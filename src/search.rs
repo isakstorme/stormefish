@@ -586,13 +586,6 @@ impl Searcher {
         // These judge the position as a whole, so they say nothing about the other
         // moves when one is excluded.
         if !pv_node && !in_check && beta.abs() < MATE_BOUND && excluded.is_none() {
-            // Razoring: so far behind that only captures could help.
-            if depth <= 2 && eval + params::razoring() * depth <= alpha {
-                let q = self.quiesce(board, alpha, alpha + 1, ply);
-                if q <= alpha {
-                    return q;
-                }
-            }
             // Reverse futility: far enough ahead that a quiet move will hold beta.
             // Being ahead and still improving is safer, so it needs less.
             let margin =
