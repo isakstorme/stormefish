@@ -84,5 +84,10 @@ if command -v systemd-inhibit >/dev/null; then
 else
     echo "Warning: systemd-inhibit not found; the computer may go to sleep during a game." >&2
 fi
+# GNOME has a sleep timer of its own, which does not look at the lock above.
+if command -v gnome-session-inhibit >/dev/null; then
+    env -u LICHESS_BOT_TOKEN setsid gnome-session-inhibit --inhibit suspend --app-id Stormefish \
+        --reason "Playing on Lichess" tail --pid=$$ -f /dev/null &
+fi
 cd lichess-bot
 exec venv/bin/python lichess-bot.py "$@"
