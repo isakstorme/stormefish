@@ -128,3 +128,10 @@ Estimated CCRL blitz rating: 3609 ± 13
 Against v4.3 at 20+0.2: +37 Elo (95% +27 to +46) in 1,008 games. The build with the
 network from Stormefish's own games, against that of v4.3 at 5+0.05: +75 Elo (95% +62 to
 +88) in 1,008 games.
+
+## 2026-12-29, v4.4 against Stockfish 16 at full strength
+
+One match on the laptop, while the bot could also play: 40 games at 10+0.1, 1 thread and
+64 MB of hash each, balanced openings.
+
+0 wins, 22 draws, 18 losses (27.5%): -168 Elo (95% -243 to -106). No losses on time.
