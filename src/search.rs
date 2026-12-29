@@ -705,6 +705,9 @@ impl Searcher {
                     r = (base as f32 / 100.0 + logs / (divisor as f32 / 100.0)) as i32;
                     r -= pv_node as i32 + gives_check as i32;
                     r += !improving as i32;
+                    // Less for moves that did well before, and more for those that did not.
+                    // The scores of killer moves are higher than all others.
+                    r -= (score / 8192).clamp(-2, 2);
                     r = r.clamp(0, depth - 2);
                 }
                 s = -self.pvs(&next, depth - 1 - r, -alpha - 1, -alpha, ply + 1, true);
