@@ -68,7 +68,7 @@ Largest possible gain first:
 | 2026-12-29 | Release match of v4.4: `release-v4.4` against v4.3 at 20+0.2. New: a network with 8 trained outputs, less weight on the result and king buckets | +30 to +55 | **+37 (+27 to +46)**, 1,008 games, no losses on time | Less than the changes added up (+52): 79% draws |
 | 2026-12-29 | Rating of v4.4 on the CCRL scale (v4.3: 3568) | 3590 to 3620 | **3609 ± 13**, 1,020 games | |
 | 2026-12-29 | Release match of v4.4 built with `own-games`, against v4.3 at 5+0.05 | +35 to +60 | **+75 (+62 to +88)**, 1,008 games, no losses on time | The same change as the full test of its network (+50), so the gain is probably between the two |
-| 2026-12-29 | Openings in which one side is 0.8 to 1.2 pawns better (`unbalanced-openings`), to need fewer games. The matches of the king buckets (`11a8489` against `dc6c5ce`) and of the 8 outputs (`5174c96` against `0dab9b6`) again at 5+0.05, with the new list. Compared: how many standard errors the gain is above 0, for the same number of games. With balanced openings: 6.1 after 1,008 games and 4.2 after 2,016, both with 72% draws | 45 to 60% draws, and 10 to 40% more standard errors | Running | |
+| 2026-12-29 | Openings in which one side is 0.8 to 1.2 pawns better (`unbalanced-openings`), to need fewer games. The matches of the king buckets (`96dfe2b` against the commit before) and of the 8 outputs (`82c3754` against the commit before) again at 5+0.05, with the new list. Compared: how many standard errors the gain is above 0, for the same number of games. With balanced openings: 6.1 after 1,008 games and 4.2 after 2,016, both with 72% draws | 45 to 60% draws, and 10 to 40% more standard errors | Running | |
 
 ## Merged without a match
 
