@@ -78,6 +78,7 @@ Largest possible gain first:
 | 2026-12-29 | Futility pruning of quiet moves with margins twice as large (`futility-wide`: 182 + 190 for each ply). Trinity gained about 6 Elo with this | -5 to +12 | Bench 4.70M to 5.27M nodes. **-17 (-28 to -5)** in the quick test, 1,008 games, lost | Dropped |
 | 2026-12-29 | Search without the reduction of a ply when the table has no move (`no-iir`) | -15 to +10 | Bench 4.70M to 9.81M nodes. **-20 (-31 to -8)** in the quick test, 1,008 games, lost | Dropped |
 | 2026-12-29 | `own-games`: the removed futility pruning of captures (6d29bfb against 1810da0), which was tested only with the normal network | 0 to +40 | **+26 (+14 to +39)** in the quick test, 1,008 games | It helps this version too, so it stays removed in both |
+| 2026-12-29 | The same network trained on Leela's games of August and September 2022 (`leela-2022`), 100 superbatches instead of 120 to fit in the free time, against the one in v4.4 (August only) | -10 to +12: more different games of the kind that worked, but a shorter training | Training | |
 
 ## Merged without a match
 
