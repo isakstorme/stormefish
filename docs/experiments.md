@@ -74,7 +74,9 @@ Largest possible gain first:
 | 2026-12-29 | 1536 hidden values instead of 1024, trained on the same newer Leela games (`leela-bt4-1536`), against the best network with 1024 | -10 to +25: more knowledge, but slower | Training | |
 | 2026-12-29 | The same network trained on the older and the newer Leela games, mixed half and half (`leela-mixed`), against the one in v4.4 | -5 to +20 | Training | |
 | 2026-12-29 | Quiescence search without futility pruning of captures (`no-capture-futility`), with the network of v4.4. The tuning moved it in this direction, and Trinity gained about 60 Elo without it | -10 to +15 | Bench 5.58M to 5.60M nodes. **+52 (+40 to +64)** in the quick test, 1,008 games. On top of the tuned numbers, which had already loosened it: **+12 (+5 to +19)** at 5+0.05, 2,016 games, won (LLR 4.36), no losses on time (forecast +20 to +45) | Merged |
-| 2026-12-29 | Search without razoring (`no-razoring`), with the network of v4.4. It lost 42 Elo with the evaluation of version 3; Trinity gained about 58 | -20 to +15 | Bench 5.58M to 6.07M nodes. **+19 (+10 to +27)** in the quick test, 2,016 games. Full test on top of the tuned numbers and `no-capture-futility` running (forecast +8 to +20) | |
+| 2026-12-29 | Search without razoring (`no-razoring`), with the network of v4.4. It lost 42 Elo with the evaluation of version 3; Trinity gained about 58 | -20 to +15 | Bench 5.58M to 6.07M nodes. **+19 (+10 to +27)** in the quick test, 2,016 games. Full test on top of the tuned numbers and `no-capture-futility` (forecast +8 to +20): **-16 (-26 to -7)** at 5+0.05, 1,008 games, lost | Dropped. The quick test was played without the other two changes and at a faster speed |
+| 2026-12-29 | Futility pruning of quiet moves with margins twice as large (`futility-wide`: 182 + 190 for each ply). Trinity gained about 6 Elo with this | -5 to +12 | Quick test running | |
+| 2026-12-29 | Search without the reduction of a ply when the table has no move (`no-iir`) | -15 to +10 | Quick test waiting | |
 
 ## Merged without a match
 
