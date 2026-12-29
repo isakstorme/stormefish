@@ -69,6 +69,7 @@ Largest possible gain first:
 | 2026-12-29 | Rating of v4.4 on the CCRL scale (v4.3: 3568) | 3590 to 3620 | **3609 ± 13**, 1,020 games | |
 | 2026-12-29 | Release match of v4.4 built with `own-games`, against v4.3 at 5+0.05 | +35 to +60 | **+75 (+62 to +88)**, 1,008 games, no losses on time | The same change as the full test of its network (+50), so the gain is probably between the two |
 | 2026-12-29 | Openings in which one side is 0.8 to 1.2 pawns better (`unbalanced-openings`), to need fewer games. The matches of the king buckets (`96dfe2b` against the commit before) and of the 8 outputs (`82c3754` against the commit before) again at 5+0.05, with the new list. Compared: how many standard errors the gain is above 0, for the same number of games. With balanced openings: 6.1 after 1,008 games and 4.2 after 2,016, both with 72% draws | 45 to 60% draws, and 10 to 40% more standard errors | Running | |
+| 2026-12-29 | The same network as in v4.4, trained on newer Leela games with scores by a stronger Leela network (`leela-bt4`: 28 GB instead of 11, three times as many openings), against the one in v4.4 | +10 to +35 | Training | |
 
 ## Merged without a match
 
