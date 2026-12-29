@@ -100,7 +100,6 @@ The names in code style are their numbers in `src/params.rs`.
 | Late move pruning | Depth 4 or less: skip quiet moves once more than a limit have been tried, which grows with depth² (`late_moves`), or half as many when not improving. | Moves are ordered best first, so the last ones are rarely good. |
 | Futility pruning | Depth 5 or less: skip quiet moves when the evaluation is below alpha by a margin that grows with the depth (`futility`). | A quiet move seldom gains that much in a few plies. |
 | Late move reductions | Depth 3+: quiet moves from the fourth onwards are searched shallower, by an amount that grows with ln(depth)·ln(move number), and by one ply more when not improving. | Later moves are less likely to be best. The logarithms make the reduction grow quickly at first and then slowly. A move that does better than expected is searched again at full depth, so little is lost. |
-| Delta pruning | Quiescence only: skip captures that cannot reach alpha even with a margin (`quiescence_futility`). | Taking a pawn does not help a side that is a queen behind. |
 | SEE pruning | Depth 6 or less: skip moves that lose more than a margin for each ply by static exchange (`quiet_loss`, and the larger `capture_loss`). In quiescence: skip every capture that loses material. | Giving away material is rarely good. Deeper searches still look for real sacrifices. |
 
 A position is improving when the side to move is not in check and its evaluation

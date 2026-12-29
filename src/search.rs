@@ -828,16 +828,10 @@ impl Searcher {
             add_noisy_moves(board, &mut self.moves);
         }
         let end = self.moves.len();
-        let stand_pat = best;
         self.score_new_moves(board, first, tt_move, ply);
         for i in 0..end - first {
             let (score, mv) = pick(&mut self.moves[first..end], i);
             if !in_check {
-                // Even winning the piece outright would not reach alpha.
-                if mv.promotion.is_none() && stand_pat + victim_value(board, mv) + params::quiescence_futility() <= alpha
-                {
-                    continue;
-                }
                 // Only losing captures are left.
                 if score < 0 {
                     break;
