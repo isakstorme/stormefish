@@ -568,10 +568,6 @@ impl Searcher {
                 return s;
             }
         }
-        // Without a hash move to try first, a shallower search is cheaper overall.
-        if tt_move.is_none() && depth >= 5 && ply > 0 && excluded.is_none() {
-            depth -= 1;
-        }
 
         let us = board.side_to_move();
         // In check, the evaluation is not used. Leaving it out also saves the update of the
