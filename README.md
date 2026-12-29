@@ -454,6 +454,9 @@ This uses every thread and makes about 3 million positions an hour on a laptop w
 
 ## Credits
 
+[ORIGINS.md](ORIGINS.md) tells what is Stormefish's own, what is borrowed, and which code of
+other engines was read before that was forbidden.
+
 - [bullet](https://github.com/jw1912/bullet) by Jamie Whiting and contributors: the
   program that trains the neural networks. The engine itself does not depend on it.
 - The normal network (`src/network.bin`) was trained on positions from self-play games of
