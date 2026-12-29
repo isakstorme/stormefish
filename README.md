@@ -5,7 +5,7 @@ chess GUI, and it can play on Lichess through
 [lichess-bot](https://github.com/lichess-bot-devs/lichess-bot).
 
 You can [play against it on Lichess](https://lichess.org/@/Stormefish) when it is online.
-Version 4.3 is estimated at about 3570 on the CCRL blitz scale
+Version 4.4 is estimated at about 3610 on the CCRL blitz scale
 ([all measurements](docs/strength.md)).
 
 ## How it works
