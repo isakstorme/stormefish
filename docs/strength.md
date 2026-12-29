@@ -138,3 +138,11 @@ One match on the laptop, while the bot could also play: 40 games at 10+0.1, 1 th
 
 **Not a fair match:** this Stockfish was Ubuntu's package, which is built for any PC and does
 not use AVX2, so it was slower than it should be. The real difference is probably larger.
+
+## 2026-12-29, v4.4 against Stockfish 19 at full strength
+
+100 games on the laptop at 10+0.1, while the bot could also play: 1 thread and 64 MB of hash
+each, balanced openings, each played with both colours. Stockfish was the official release
+(x86-64, using AVX2 and BMI2).
+
+0 wins, 35 draws, 65 losses (17.5%): -269 Elo (95% -333 to -218). No losses on time.
