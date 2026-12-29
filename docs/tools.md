@@ -138,7 +138,7 @@ the engine against itself, to check that it still works.
 ### `scripts/cloud_hours.sh`: how much was used
 
 Adds up the running time of all matches on GitHub in one day, since the agents may use at
-most 100 computer hours a day (see `CLAUDE.md`).
+most 60 computer hours a day (see `CLAUDE.md`).
 
 ### `.github/workflows/test.yml`: tests on GitHub
 

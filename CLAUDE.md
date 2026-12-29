@@ -49,8 +49,9 @@ these replace "Commit and push only when asked":
   dropped before a match.
 - Use at most 60 computer hours a day (UTC) on GitHub, matches and tuning together (100
   until 2026-12-29), so that the load stays reasonable for a small project. Tune the search
-  (`scripts/cloud_tune.sh`) rarely: once for each large change of the network. Check with `scripts/cloud_hours.sh` before
-  each match. At the limit, start no new match until the next day.
+  (`scripts/cloud_tune.sh`) rarely: once for each large change of the network. Check with
+  `scripts/cloud_hours.sh` before each match. At the limit, start no new match until the
+  next day.
 - Only the main session starts or stops the bot, and never during a game.
 - Keep every trained network, also those that lost. Ask before anything that costs money.
 
