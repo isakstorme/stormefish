@@ -84,8 +84,10 @@ The bench command below can confirm that, so build it first.
       balanced openings from games of strong Lichess players, used by
       `scripts/test_change.sh`. Random openings are still the default of the match
       tool itself.
-- [ ] **Slightly unbalanced openings:** a second set where one side is about +0.8 to
-      +1.2 ahead gives fewer draws, so SPRT decides in fewer games.
+- [x] **Slightly unbalanced openings:** a second set where one side is about +0.8 to
+      +1.2 ahead. Tried on 2026-12-29 (branch `unbalanced-openings`): 51% draws instead of
+      72%, but the results were not clearer after the same number of games. Try again when
+      the engine is stronger and more games are drawn.
 
 ## Working with several agents
 
