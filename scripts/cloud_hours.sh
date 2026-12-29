@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Prints how many computer hours the matches on GitHub have used in one day (UTC):
-# the running time of all jobs of match.yml and rating.yml started that day.
+# the running time of all jobs of match.yml, rating.yml and tune.yml started that day.
 #
 #   scripts/cloud_hours.sh [YYYY-MM-DD]     default: today
 set -euo pipefail
 cd "$(dirname "$0")/.."
 day=${1:-$(date -u +%F)}
 total=0
-for workflow in match.yml rating.yml; do
+for workflow in match.yml rating.yml tune.yml; do
     for run in $(gh run list --workflow "$workflow" --created "$day" --limit 200 \
         --json databaseId --jq '.[].databaseId'); do
         # A job that is still running counts until now.
