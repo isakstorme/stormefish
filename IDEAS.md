@@ -271,6 +271,13 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       - *Test:* with a clock, with against without this book, from the first position.
         The usual matches start after the opening, so they cannot show it. Expect a
         small gain.
+- [ ] **Endgame tablebases in the search:** look up endings with up to 5 pieces while
+      searching (Syzygy files, about 1 GB on disk), so the engine sees early that a trade
+      wins or draws. The bot already plays endings with 7 pieces or fewer from Lichess's
+      online tablebase, but only once they are on the board: it is too slow for the search.
+      With 6 pieces the files take about 150 GB, and with 7 about 18 TB. Expect 0 to +5 Elo,
+      so not soon. An option with the folder, off by default. Do not read the code of other
+      engines for it: use a library after checking its licence, or a description of the format.
 - [ ] **Better time management** (`src/time.rs`): how long to think now depends
       only on the clock, not on the position. Things to try, one at a time:
       - Stop earlier when the best move has stayed the same for several depths,
