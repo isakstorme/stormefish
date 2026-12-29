@@ -64,6 +64,8 @@ case $command in
         [[ -z $(git ls-remote origin "refs/heads/$branch") ]] || { echo "$branch exists: use another name" >&2; exit 2; }
         # 10 jobs in each of 8 rounds.
         each=$(( (pairs + 80 * runs - 1) / (80 * runs) ))
+        # A job may take 2 hours, enough for about 500 pairs at 5+0.05.
+        (( each <= 300 )) || { echo "too many games for each job: use --runs $(( (pairs + 23999) / 24000 )) or more" >&2; exit 2; }
         cargo run --release --quiet --features "tune${features:+,$features}" --target-dir target/tune \
             --example tune -- start "$(( each * 80 * runs ))" > "$files/state.txt"
         echo "${features:-normal} $time $each" > "$files/settings.txt"
@@ -74,6 +76,9 @@ case $command in
             echo "the last run did not finish well: $(last_run '.[].url')" >&2; exit 1; }
         git fetch --quiet origin "$branch"
         parent=$(git rev-parse FETCH_HEAD)
+        # GitHub needs a moment to show a new run.
+        [[ $(gh run list --branch "$branch" --limit 1 --json headSha --jq '.[].headSha') == "$parent" ]] || {
+            echo "the next run was already started" >&2; exit 1; }
         state "$files/state.txt"
         read -r _ played total < "$files/state.txt"
         (( played < total )) || { echo "all $total pairs were played" >&2; exit 1; }
