@@ -2,11 +2,12 @@
 # Trains a network on an NVIDIA graphics card, for example on Kaggle.
 #
 #   training/train.sh <name> <output folder> <superbatches> <games.bin>...
-#   training/train.sh <name> <output folder> <superbatches> leela|leela-bt4
+#   training/train.sh <name> <output folder> <superbatches> leela|leela-bt4|leela-mixed
 #
 # "leela" downloads games of Leela Chess Zero (10.8 GB) instead of using our own, and
-# "leela-bt4" newer ones (28 GB), scored again by a stronger network. Their licence is in
-# training/README.md. LEELA_GB takes only the first part of the first file, for a trial.
+# "leela-bt4" newer ones (28 GB), scored again by a stronger network. "leela-mixed" takes the
+# first and as many of the newer ones (20 GB), mixed. Their licence is in training/README.md.
+# LEELA_GB takes only the first part of each file, for a trial.
 #
 # HIDDEN is the number of hidden values (default 128). KING_BUCKETS=yes gives each area in
 # src/king_buckets.rs its own input weights (default no). RESULT_SHARE is how much of the
@@ -19,7 +20,7 @@
 # Mixed positions and checkpoints go to $WORK (default /tmp/training), and the finished
 # network to <output folder>/<name>-<hidden>/<name>-<hidden>.bin.
 set -euo pipefail
-[[ $# -ge 4 ]] || { echo "usage: $0 <name> <output folder> <superbatches> <games.bin>...|leela|leela-bt4" >&2; exit 2; }
+[[ $# -ge 4 ]] || { echo "usage: $0 <name> <output folder> <superbatches> <games.bin>...|leela|leela-bt4|leela-mixed" >&2; exit 2; }
 # These revisions, so that every training uses the same files.
 leela=(https://huggingface.co/datasets/official-stockfish/master-binpacks/resolve/1e095a758c630bc58d0b6dac4da44fcd38ac89c2/test80-2022-08-aug-16tb7p.v6-dd.min.binpack)
 bt4=https://huggingface.co/datasets/xushawn/test80-bt4-relabel/resolve/9945c84208fed94cc3ff7b6c19fdcc60d56f3ce1/test80-2024
@@ -43,6 +44,7 @@ games=() urls=()
 case $* in
     leela) urls=("${leela[@]}") ;;
     leela-bt4) urls=("${leela_bt4[@]}") ;;
+    leela-mixed) urls=("${leela[@]}" "${leela_bt4[0]}") ;;
     *) for file in "$@"; do games+=("$(realpath -e "$file")"); done ;;
 esac
 work=$(realpath -m "${WORK:-/tmp/training}")
@@ -83,9 +85,14 @@ else
     data=$work/data-leela
     df -h "$work"
     first_part=()
-    [[ -z $leela_gb ]] || { first_part=(--range "0-$((leela_gb * 1000000000 - 1))") urls=("${urls[0]}"); }
-    # Whole files after each other are again a valid file.
-    curl -sSfL --fail-early "${first_part[@]}" "${urls[@]}" | "$trainer" prepare-leela "$data"
+    [[ -z $leela_gb ]] || first_part=(--range "0-$((leela_gb * 1000000000 - 1))")
+    files=()
+    for i in "${!urls[@]}"; do
+        files+=("$work/download-$i.binpack")
+        curl -sSfL "${first_part[@]}" -o "${files[i]}" "${urls[i]}"
+    done
+    "$trainer" prepare-leela "$data" "${files[@]}"
+    rm "${files[@]}"
 fi
 "$trainer" train "$data" "$name" "$hidden" "$king_buckets" "$result_share" "$superbatches" "$first_rate" "$last_rate"
 mapfile -t networks < <(ls -v checkpoints/"$network"-*/quantised.bin)

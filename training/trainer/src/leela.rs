@@ -85,41 +85,51 @@ fn next_block(input: &mut impl Read) -> io::Result<Option<Vec<u8>>> {
     Ok((block.len() == size).then_some(block))
 }
 
-/// Keeps some blocks apart and writes the others to `train_file` as they are. For
-/// `evaluate`, positions of both kinds are also written as `prepare` does, with the
+/// Mixes the files by taking one block of each in turn, until all have ended. Keeps some
+/// blocks apart and writes the others to `train_file` as they are. For `evaluate`, positions of both kinds are also written as `prepare` does, with the
 /// score on our own scale.
-pub fn prepare(folder: &str, mut input: impl Read) -> io::Result<()> {
+pub fn prepare(folder: &str, mut inputs: Vec<impl Read>) -> io::Result<()> {
     fs::create_dir_all(folder)?;
     let mut train = BufWriter::new(File::create(train_file(folder))?);
     let mut trained_on = BufWriter::new(File::create(data::train_file(folder))?);
     let mut kept_apart = BufWriter::new(File::create(data::test_file(folder))?);
-    let (mut blocks, mut tested) = (0, 0);
-    while let Some(block) = next_block(&mut input)? {
-        let sample = match blocks % TEST_BLOCKS {
-            0 => Some(&mut kept_apart),
-            1 => Some(&mut trained_on),
-            _ => None,
-        };
-        if let Some(out) = sample {
-            let entries = CompressedTrainingDataEntryReader::<File>::parse_chunk(&block);
-            let mut boards = Vec::new();
-            for entry in entries.iter().filter(|entry| is_quiet(entry)) {
-                let mut board = convert(entry).map_err(io::Error::other)?;
-                board.score = (board.score as i32 * SCALE / LEELA_SCALE) as i16;
-                boards.push(board);
+    let (mut blocks, mut tested, mut round) = (0, 0, 0);
+    while !inputs.is_empty() {
+        let mut taken = Vec::new();
+        for mut input in std::mem::take(&mut inputs) {
+            if let Some(block) = next_block(&mut input)? {
+                taken.push(block);
+                inputs.push(input);
             }
-            ChessBoard::write_to_bin(out, &boards)?;
         }
-        if blocks % TEST_BLOCKS == 0 {
-            tested += 1;
-        } else {
-            train.write_all(b"BINP")?;
-            train.write_all(&(block.len() as u32).to_le_bytes())?;
-            train.write_all(&block)?;
+        for block in taken {
+            let sample = match round % TEST_BLOCKS {
+                0 => Some(&mut kept_apart),
+                1 => Some(&mut trained_on),
+                _ => None,
+            };
+            if let Some(out) = sample {
+                let entries = CompressedTrainingDataEntryReader::<File>::parse_chunk(&block);
+                let mut boards = Vec::new();
+                for entry in entries.iter().filter(|entry| is_quiet(entry)) {
+                    let mut board = convert(entry).map_err(io::Error::other)?;
+                    board.score = (board.score as i32 * SCALE / LEELA_SCALE) as i16;
+                    boards.push(board);
+                }
+                ChessBoard::write_to_bin(out, &boards)?;
+            }
+            if round % TEST_BLOCKS == 0 {
+                tested += 1;
+            } else {
+                train.write_all(b"BINP")?;
+                train.write_all(&(block.len() as u32).to_le_bytes())?;
+                train.write_all(&block)?;
+            }
+            blocks += 1;
         }
-        blocks += 1;
+        round += 1;
     }
-    if blocks < 2 {
+    if round < 2 {
         return Err(io::Error::other("fewer than two complete blocks"));
     }
     train.flush()?;
@@ -216,7 +226,7 @@ mod tests {
         file.extend(block(&both));
         let cut = block(&both);
         file.extend(&cut[..cut.len() - 1]);
-        prepare(folder, file.as_slice()).unwrap();
+        prepare(folder, vec![file.as_slice()]).unwrap();
         assert_eq!(fs::read(train_file(folder)).unwrap(), block(&both));
         assert_eq!(fs::metadata(data::test_file(folder)).unwrap().len(), 32);
         assert_eq!(fs::metadata(data::train_file(folder)).unwrap().len(), 4 * 32);
@@ -231,6 +241,20 @@ mod tests {
         // Our own positions are not mixed up with these.
         assert!(data::prepare(folder, &["tests/sample.bin"]).is_err());
         assert_eq!(fs::metadata(data::train_file(folder)).unwrap().len(), 4 * 32);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn files_are_mixed_block_by_block() {
+        let folder = std::env::temp_dir().join(format!("stormefish-mixed-{}", std::process::id()));
+        let folder = folder.to_str().unwrap();
+        let [a, b, c, d] = [0, 1, 2, 3].map(|i| block(&quiet()[i..i + 1]));
+        // The first block of each file is kept apart, and the second file is longer.
+        let first = [&a[..], &b].concat();
+        let second = [&a[..], &c, &d].concat();
+        prepare(folder, vec![first.as_slice(), second.as_slice()]).unwrap();
+        assert_eq!(fs::read(train_file(folder)).unwrap(), [b, c, d].concat());
+        assert_eq!(fs::metadata(data::test_file(folder)).unwrap().len(), 2 * 32);
         fs::remove_dir_all(folder).unwrap();
     }
 
