@@ -65,6 +65,9 @@ Largest possible gain first:
 | 2026-12-28 | Use the time that pondering saves: a soft limit 1.5 times as long when `Ponder` is on (`ponder-time`). In 18 games of the bot with an increment, 67% of its clock was left at the end, against 31% without pondering. Both sides ponder, at 5+0.05, without a quick test since this is time management | 0 to +15 | **+1 (-4 to +7)**, 3,024 games, undecided (LLR -0.68), no losses on time | Not merged: undecided is not a win, and long games without increment would get short of time earlier. The unused clock costs little strength |
 | 2026-12-28 | `own-games`: new networks with 8 trained outputs, from 108 million own positions (seeds 2 to 7; 6 and 7 were played by the network with 256 hidden values). 256 hidden values with 30% and with 10% weight on the result, and 512 with 30%. The best one against the present network | +15 to +45 | Quick tests, 1,008 games each: 30% weight +46 (+32 to +61), 10% weight +79 (+65 to +93). 512 not played: its error is hardly lower. **Full test of the one with 10%: +50 (+38 to +63)**, 1,008 games, won (LLR 6.42) | Merged |
 | 2026-12-28 | `own-games`: the same with no weight at all on the result (256), and 512 hidden values with 10%. Each against the network with 256 and 10% | -20 to +15 for no weight, -15 to +20 for 512 | Training | |
+| 2026-12-29 | Release match of v4.4: `release-v4.4` against v4.3 at 20+0.2. New: a network with 8 trained outputs, less weight on the result and king buckets | +30 to +55 | Running | |
+| 2026-12-29 | Rating of v4.4 on the CCRL scale (v4.3: 3568) | 3590 to 3620 | Running | |
+| 2026-12-29 | Release match of v4.4 built with `own-games`, against v4.3 at 5+0.05 | +35 to +60 | Running | |
 
 ## Merged without a match
 
