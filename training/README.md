@@ -74,13 +74,20 @@ Kaggle notebook with a GPU and Internet on, without any input:
 ```
 
 The second line is a trial with the first GB, the third the real training. It needs about 23 GB in
-`/tmp` (59 GB for `leela-bt4` and 42 GB for `leela-mixed`), and nothing of the data is written to `/kaggle/working`.
+`/tmp` (59 GB for `leela-bt4`, 42 GB for `leela-mixed` and about 60 GB for `leela-2022`), and nothing of the data is written to `/kaggle/working`.
 
 - **File:** `test80-2022-08-aug-16tb7p.v6-dd.min.binpack` (10.8 GB) from
   [official-stockfish/master-binpacks](https://huggingface.co/datasets/official-stockfish/master-binpacks):
   by its name, Leela's run T80 of August 2022. For a position it stores the score, the
   result, the move and the ply. At 2.85 bytes each, that is about 3.8 billion, of which about
   2.2 billion are left after the filter, or 22 superbatches.
+- **The next month too, with `leela-2022`:** also
+  `test80-2022-09-sep-16tb7p.v6-dd.min.binpack.zst` (10.4 GB, compressed) from
+  [linrock/test80-2022](https://huggingface.co/datasets/linrock/test80-2022), one block of each
+  file in turn. That page names no licence, but it is a converted copy of Leela's training
+  data, which is under the ODbL, and that licence asks for the same one on changed versions.
+  The same page has the August file, which the Stockfish project's collection has under the
+  ODbL. leela-kings-1024, which never saw September, has about the same error on both months.
 - **Newer, with `leela-bt4`:** January to March 2024 of the same run, 28 GB, from
   [test80-bt4-relabel](https://huggingface.co/datasets/xushawn/test80-bt4-relabel) (ODbL 1.0).
   By its description, the scores were computed again with Leela's later network BT4. Measured
@@ -121,6 +128,9 @@ release (not legal advice):
 > [master-binpacks](https://huggingface.co/datasets/official-stockfish/master-binpacks).
 > The scripts that select the positions are in
 > [training](https://github.com/isakstorme/stormefish/tree/main/training).
+
+With `leela-2022`, add after "master-binpacks": "and by linrock in
+[test80-2022](https://huggingface.co/datasets/linrock/test80-2022)".
 
 ## Put a network in the engine
 

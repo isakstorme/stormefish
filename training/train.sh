@@ -2,10 +2,11 @@
 # Trains a network on an NVIDIA graphics card, for example on Kaggle.
 #
 #   training/train.sh <name> <output folder> <superbatches> <games.bin>...
-#   training/train.sh <name> <output folder> <superbatches> leela|leela-bt4|leela-mixed
+#   training/train.sh <name> <output folder> <superbatches> leela|leela-2022|leela-bt4|leela-mixed
 #
 # "leela" downloads games of Leela Chess Zero (10.8 GB) instead of using our own, and
-# "leela-bt4" newer ones (28 GB), scored again by a stronger network. "leela-mixed" takes the
+# "leela-2022" those of the next month too (10.4 GB more, compressed), mixed. "leela-bt4"
+# takes newer ones (28 GB), scored again by a stronger network. "leela-mixed" takes the
 # first and as many of the newer ones (20 GB), mixed. Their licence is in training/README.md.
 # LEELA_GB takes only the first part of each file, for a trial.
 #
@@ -20,9 +21,10 @@
 # Mixed positions and checkpoints go to $WORK (default /tmp/training), and the finished
 # network to <output folder>/<name>-<hidden>/<name>-<hidden>.bin.
 set -euo pipefail
-[[ $# -ge 4 ]] || { echo "usage: $0 <name> <output folder> <superbatches> <games.bin>...|leela|leela-bt4|leela-mixed" >&2; exit 2; }
+[[ $# -ge 4 ]] || { echo "usage: $0 <name> <output folder> <superbatches> <games.bin>...|leela|leela-2022|leela-bt4|leela-mixed" >&2; exit 2; }
 # These revisions, so that every training uses the same files.
 leela=(https://huggingface.co/datasets/official-stockfish/master-binpacks/resolve/1e095a758c630bc58d0b6dac4da44fcd38ac89c2/test80-2022-08-aug-16tb7p.v6-dd.min.binpack)
+leela_september=https://huggingface.co/datasets/linrock/test80-2022/resolve/93fa96f0a8cf0cef120dc6f5a75eee6549f54324/test80-2022-09-sep-16tb7p.v6-dd.min.binpack.zst
 bt4=https://huggingface.co/datasets/xushawn/test80-bt4-relabel/resolve/9945c84208fed94cc3ff7b6c19fdcc60d56f3ce1/test80-2024
 leela_bt4=("$bt4"-{01-jan,02-feb,03-mar}-2tb7p.min-v2.v6.relabel-BT4-tf13tune-histfix.binpack)
 leela_gb=${LEELA_GB:-}
@@ -43,6 +45,7 @@ network=$name-$hidden # the trainer names its checkpoints the same way
 games=() urls=()
 case $* in
     leela) urls=("${leela[@]}") ;;
+    leela-2022) urls=("${leela[@]}" "$leela_september") ;;
     leela-bt4) urls=("${leela_bt4[@]}") ;;
     leela-mixed) urls=("${leela[@]}" "${leela_bt4[0]}") ;;
     *) for file in "$@"; do games+=("$(realpath -e "$file")"); done ;;
@@ -53,6 +56,7 @@ for old in "$output/$network" "$work/checkpoints/$network"-*; do
 done
 cd "$(dirname "$0")/.."
 source training/install_rust.sh
+[[ "${urls[*]}" != *.zst ]] || command -v zstd > /dev/null || { apt-get -qq update && apt-get -qq install -y zstd; }
 
 nvidia-smi --query-gpu=name,driver_version --format=csv,noheader \
     || { echo "No NVIDIA graphics card found. On Kaggle, set Accelerator to a GPU." >&2; exit 1; }
@@ -89,7 +93,14 @@ else
     files=()
     for i in "${!urls[@]}"; do
         files+=("$work/download-$i.binpack")
-        curl -sSfL "${first_part[@]}" -o "${files[i]}" "${urls[i]}"
+        if [[ ${urls[i]} == *.zst ]]; then
+            curl -sSfL "${first_part[@]}" -o "${files[i]}.zst" "${urls[i]}"
+            # The first part of a compressed file ends in the middle, which zstd reports.
+            zstd -dcq "${files[i]}.zst" > "${files[i]}" || [[ -n $leela_gb ]]
+            rm "${files[i]}.zst"
+        else
+            curl -sSfL "${first_part[@]}" -o "${files[i]}" "${urls[i]}"
+        fi
     done
     "$trainer" prepare-leela "$data" "${files[@]}"
     rm "${files[@]}"
