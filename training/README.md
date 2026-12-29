@@ -81,6 +81,11 @@ The second line is a trial with the first GB, the third the real training. It ne
   by its name, Leela's run T80 of August 2022. For a position it stores the score, the
   result, the move and the ply. At 2.85 bytes each, that is about 3.8 billion, of which about
   2.2 billion are left after the filter, or 22 superbatches.
+- **Newer, with `leela-bt4`:** January to March 2024 of the same run, 28 GB, from
+  [test80-bt4-relabel](https://huggingface.co/datasets/xushawn/test80-bt4-relabel) (ODbL 1.0).
+  By its description, the scores were computed again with Leela's later network BT4. Measured
+  on samples: about 2.3 billion positions per 10 GB after the filter, 38% of them with 26 or more pieces (12% in the older file),
+  and a scale of 300 to 310, so 280 is kept for both.
 - **Not T90 or T91:** the author of
   [this set](https://huggingface.co/datasets/adamtwiss/t91-binpacks-filtered) measured networks
   from T91 64 to 100 Elo weaker than from as many positions of T80.
