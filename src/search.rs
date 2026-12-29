@@ -1181,25 +1181,28 @@ mod tests {
         let last = Some((Piece::Pawn, "e5".parse().unwrap()));
         let own = Some((Piece::Pawn, "e4".parse().unwrap()));
 
+        // For a cutoff at depth 5.
+        let bonus = 25 * params::history();
+        assert!(bonus < params::history_limit());
         s.played[..2].copy_from_slice(&[own, last]);
         s.reward(&board, good, &[bad], 5, 2);
         s.killers = [[None; 2]; MAX_PLY + 1];
-        assert_eq!((score(&s, good), score(&s, bad)), (3 * 400, -3 * 400));
+        assert_eq!((score(&s, good), score(&s, bad)), (3 * bonus, -3 * bonus));
         // One of the earlier moves is another one, or a null move.
         s.played[1] = Some((Piece::Knight, "e5".parse().unwrap()));
-        assert_eq!(score(&s, good), 2 * 400);
+        assert_eq!(score(&s, good), 2 * bonus);
         s.played[..2].copy_from_slice(&[None, last]);
-        assert_eq!(score(&s, good), 2 * 400);
+        assert_eq!(score(&s, good), 2 * bonus);
         // After a null move and at the root, only the ordinary history counts,
         // and only it is updated.
         s.played[..2].copy_from_slice(&[None, None]);
-        assert_eq!(score(&s, good), 400);
-        assert_eq!(score_at(&s, good, 0), 400);
+        assert_eq!(score(&s, good), bonus);
+        assert_eq!(score_at(&s, good, 0), bonus);
         s.reward(&board, good, &[], 5, 2);
         s.killers = [[None; 2]; MAX_PLY + 1];
         let ordinary = score(&s, good);
         s.played[..2].copy_from_slice(&[own, last]);
-        assert_eq!(score(&s, good), ordinary + 2 * 400);
+        assert_eq!(score(&s, good), ordinary + 2 * bonus);
 
         s.new_game();
         assert_eq!(score(&s, good), 0);
