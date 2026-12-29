@@ -327,8 +327,9 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
         with the quick test. With the evaluation of version 3, none of the four tried
         gained: razoring -42 Elo (-91 to +5), hopeless captures in quiescence search
         +1 (-21 to +24), futility pruning -24 (-57 to +8), late move pruning -23
-        (-70 to +24). Not tried: exchange pruning, reverse futility pruning, the
-        reduction without a table move, and wider margins. Trinity reports about +60
+        (-70 to +24). Not tried: exchange pruning and reverse futility pruning. On
+        2026-12-29, in the quick test: without the reduction for a missing table move -20,
+        futility margins twice as wide -17. Trinity reports about +60
         each from removing razoring and quiescence futility pruning.
         Both tried again on 2026-12-29 with the present network: without quiescence futility
         +12 (merged), without razoring -16.
@@ -339,6 +340,10 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       - Tuned numbers fit the network they were tuned with, so this is where the normal
         and the `own-games` version should go separate ways: each with numbers of its own.
         Decided on 2026-12-29: two lists in `src/params.rs`, and everything else shared.
+      - Done for the normal version on 2026-12-29 (+18 Elo at 5+0.05).
+      - **Still to do: tune the `own-games` version**, which has the old numbers. Wait until
+        its next network, because a new one would need it again. Spread it over two days
+        to stay within the daily limit on GitHub, or run it on a server.
       - After that, play the ideas again that lost or gained nothing with an earlier
         network: multi-cut, extending by two plies, and capture history. The search and
         the evaluation depend on each other, so improve them in turns.
