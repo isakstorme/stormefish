@@ -699,12 +699,17 @@ impl Searcher {
             } else {
                 // Late move reductions.
                 let mut r = 0;
-                if quiet && depth >= 3 && i >= 3 && !in_check {
+                let losing = !quiet && score < 0;
+                if (quiet || losing) && depth >= 3 && i >= 3 && !in_check {
                     let (base, divisor) = (params::reduction_100(), params::reduction_divisor_100());
                     let logs = (depth as f32).ln() * (i as f32).ln();
                     r = (base as f32 / 100.0 + logs / (divisor as f32 / 100.0)) as i32;
                     r -= pv_node as i32 + gives_check as i32;
                     r += !improving as i32;
+                    // Captures that lose material can still be sacrifices.
+                    if losing {
+                        r /= 2;
+                    }
                     r = r.clamp(0, depth - 2);
                 }
                 s = -self.pvs(&next, depth - 1 - r, -alpha - 1, -alpha, ply + 1, true);
