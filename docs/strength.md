@@ -135,3 +135,6 @@ One match on the laptop, while the bot could also play: 40 games at 10+0.1, 1 th
 64 MB of hash each, balanced openings.
 
 0 wins, 22 draws, 18 losses (27.5%): -168 Elo (95% -243 to -106). No losses on time.
+
+**Not a fair match:** this Stockfish was Ubuntu's package, which is built for any PC and does
+not use AVX2, so it was slower than it should be. The real difference is probably larger.
