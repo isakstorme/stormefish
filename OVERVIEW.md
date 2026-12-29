@@ -77,7 +77,7 @@ the helpers stop when it is done. In tests, 4 threads beat 1 thread by about
 | --- | --- |
 | Iterative deepening | Searches to depth 1, 2, 3 and so on (at most 100), so a move is always ready when time runs out. |
 | Principal variation search | Alpha-beta in negamax form. The first move gets the full window; the rest get a null window, and are searched again if they turn out better than expected. |
-| Aspiration windows | From depth 5, starts with a window of ±25 centipawns around the previous score and widens it when the score falls outside. |
+| Aspiration windows | From depth 5, starts with a narrow window (`window`) around the previous score and widens it when the score falls outside. |
 | Transposition table | Remembers the result and best move of positions already searched (`src/tt.rs`, below). |
 | Quiescence search | At depth 0, continues with captures and queen promotions until the position is calm. When in check, it searches every move. |
 | Mate scores | Counted by distance from the root, so shorter mates are preferred. Mate distance pruning skips lines that cannot beat a mate already found. |
@@ -87,20 +87,21 @@ the helpers stop when it is done. In tests, 4 threads beat 1 thread by about
 
 A full search of every move is far too slow. These rules spend the time where it matters.
 Those that skip something can miss a good move, so a change to them has to win a match.
+The names in code style are their numbers in `src/params.rs`.
 
 | Technique | Condition | Why |
 | --- | --- | --- |
 | Check extension | One ply deeper when in check. | There are few answers to a check, and stopping there would hide what it leads to. |
-| Singular extension | One ply deeper for the table move when, from depth 8, a search of about half the depth without it finds that every other move is worse by more than 80 centipawns. | When only one move works, a mistake about it is costly. |
+| Singular extension | One ply deeper for the table move when, from depth 8, a search of about half the depth without it finds that every other move is worse by more than a margin (`singular`). | When only one move works, a mistake about it is costly. |
 | Internal iterative reduction | One ply shallower at depth 5+ when the table has no move to try first. | Without a good first move the search is slow. A shallower search finds one for the next round. |
-| Razoring | Depth 1 and 2: if the evaluation is 250 centipawns per ply or more below alpha, only search captures, and stop if they do not help. | So far behind, only winning material could help. |
-| Reverse futility pruning | Depth 6 or less: stop if the evaluation beats beta by 80 centipawns per ply, or 60 when improving. | So far ahead, the opponent would have avoided the position. |
-| Null move pruning | Depth 3+: if passing the turn still beats beta, stop. The reduction is 3 + depth/4. Not used when the side to move has only pawns and king. | If even doing nothing is good enough, a real move is too. In pawn endings that can be false: sometimes every move makes things worse (zugzwang). |
-| Late move pruning | Depth 4 or less: skip quiet moves once more than 4 + 2·depth² have been tried, or half as many when not improving. | Moves are ordered best first, so the last ones are rarely good. |
-| Futility pruning | Depth 5 or less: skip quiet moves when the evaluation is at least 100 + 100·depth centipawns below alpha. | A quiet move seldom gains that much in a few plies. |
+| Razoring | Depth 1 and 2: if the evaluation is far below alpha (`razoring` for each ply), only search captures, and stop if they do not help. | So far behind, only winning material could help. |
+| Reverse futility pruning | Depth 6 or less: stop if the evaluation beats beta by a margin for each ply (`reverse_futility`), which is smaller when improving. | So far ahead, the opponent would have avoided the position. |
+| Null move pruning | Depth 3+: if passing the turn still beats beta, stop. The reduction starts at about 3 plies and grows with the depth (`null_move`). Not used when the side to move has only pawns and king. | If even doing nothing is good enough, a real move is too. In pawn endings that can be false: sometimes every move makes things worse (zugzwang). |
+| Late move pruning | Depth 4 or less: skip quiet moves once more than a limit have been tried, which grows with depth² (`late_moves`), or half as many when not improving. | Moves are ordered best first, so the last ones are rarely good. |
+| Futility pruning | Depth 5 or less: skip quiet moves when the evaluation is below alpha by a margin that grows with the depth (`futility`). | A quiet move seldom gains that much in a few plies. |
 | Late move reductions | Depth 3+: quiet moves from the fourth onwards are searched shallower, by an amount that grows with ln(depth)·ln(move number), and by one ply more when not improving. | Later moves are less likely to be best. The logarithms make the reduction grow quickly at first and then slowly. A move that does better than expected is searched again at full depth, so little is lost. |
-| Delta pruning | Quiescence only: skip captures that cannot reach alpha even with a 200 centipawn margin. | Taking a pawn does not help a side that is a queen behind. |
-| SEE pruning | Depth 6 or less: skip moves that lose more than 60 centipawns per ply (quiet moves) or 100 (captures) by static exchange. In quiescence: skip every capture that loses material. | Giving away material is rarely good. Deeper searches still look for real sacrifices. |
+| Delta pruning | Quiescence only: skip captures that cannot reach alpha even with a margin (`quiescence_futility`). | Taking a pawn does not help a side that is a queen behind. |
+| SEE pruning | Depth 6 or less: skip moves that lose more than a margin for each ply by static exchange (`quiet_loss`, and the larger `capture_loss`). In quiescence: skip every capture that loses material. | Giving away material is rarely good. Deeper searches still look for real sacrifices. |
 
 A position is improving when the side to move is not in check and its evaluation
 is higher than at its previous turn, two plies earlier. If it was in check then,
