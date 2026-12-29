@@ -2,7 +2,7 @@
 //! examples/selfplay.rs or Leela Chess Zero. See training/README.md.
 //!
 //!   trainer prepare <folder> <games.bin>...     mix the positions, keep some games apart
-//!   trainer prepare-leela <folder> < <file>      the same for a binpack file of Leela's games
+//!   trainer prepare-leela <folder> <file>...     the same for binpack files of Leela's games
 //!   trainer train <folder> <name> <hidden> <king buckets: yes|no> <result share> <superbatches> <first rate> <last rate>
 //!   trainer evaluate <folder> <quantised.bin>...  the error on both sets
 //!   trainer scores <quantised.bin> [scale=400]    for the test in src/network.rs
@@ -52,7 +52,7 @@ type ChooseOutput = MaterialCount<OUTPUTS>;
 const MAX_WEIGHT: f32 = 1.98;
 
 const USAGE: &str = "usage: trainer prepare <folder> <games.bin>...
-       trainer prepare-leela <folder> < <file.binpack>
+       trainer prepare-leela <folder> <file.binpack>...
        trainer train <folder> <name> <hidden> <king buckets: yes|no> <result share> <superbatches> <first rate> <last rate>
        trainer evaluate <folder> <quantised.bin>...
        trainer scores <quantised.bin> [scale=400]
@@ -164,7 +164,10 @@ fn main() -> std::io::Result<()> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
         ["prepare", folder, files @ ..] if !files.is_empty() => data::prepare(folder, files),
-        ["prepare-leela", folder] => leela::prepare(folder, std::io::stdin().lock()),
+        ["prepare-leela", folder, files @ ..] if !files.is_empty() => {
+            let open = |file| std::fs::File::open(file).map(std::io::BufReader::new);
+            leela::prepare(folder, files.iter().map(open).collect::<std::io::Result<_>>()?)
+        }
         ["train", folder, name, hidden, buckets @ ("yes" | "no"), share, superbatches, first, last] => {
             let inputs = Inputs::new(if *buckets == "yes" { inputs::COUNT } else { 1 });
             let share = share.parse().ok().filter(|share| (0.0..=1.0).contains(share)).expect(USAGE);
