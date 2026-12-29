@@ -69,8 +69,6 @@ params! {
     /// Material that a quiet move or a capture may lose, for each ply of depth.
     quiet_loss: 60, 60, 10..=200;
     capture_loss: 97, 100, 20..=300;
-    /// Futility pruning of captures in quiescence search.
-    quiescence_futility: 272, 200, 50..=500;
     /// How far the other moves must score below a singular move.
     singular: 76, 80, 10..=200;
     /// The first aspiration window.
