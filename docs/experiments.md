@@ -91,8 +91,10 @@ Largest possible gain first:
 | 2026-12-30 | Release match of v4.5: `release-v4.5` against v4.4 at 20+0.2. New: tuned numbers, no futility pruning of captures, ProbCut (+37 added up) | +15 to +40 | **+28 (+19 to +37)**, 1,008 games, won (LLR 7.07), no losses on time | Release |
 | 2026-12-30 | Rating of v4.5 on the CCRL scale (v4.4: 3609) | 3615 to 3650 | **3643 ± 13**, 1,020 games, no losses on time | More than half against all five opponents, so find stronger ones |
 | 2026-12-30 | Release match of v4.5 built with `own-games`, against v4.4 at 5+0.05. New: 512 hidden values, no futility pruning of captures, ProbCut | +30 to +60 | **+32 (+20 to +44)**, 1,008 games, no losses on time | |
-| 2026-12-30 | ProbCut with a margin of 120 instead of 180 (`probcut-120`): stops more often | -8 to +8 | Quick test running | |
-| 2026-12-30 | ProbCut with a margin of 250 (`probcut-250`): stops less often | -8 to +8 | Quick test waiting | |
+| 2026-12-30 | ProbCut with a margin of 120 instead of 180 (`probcut-120`): stops more often | -8 to +8 | Bench 4.63M to 4.73M nodes. **-7 (-18 to +4)** in the quick test, 1,008 games | Dropped |
+| 2026-12-30 | ProbCut with a margin of 250 (`probcut-250`): stops less often | -8 to +8 | Bench 4.63M to 4.82M nodes. **-3 (-14 to +9)** in the quick test, 1,008 games | Dropped: 180 stays |
+| 2026-12-30 | Search without skipping moves that lose material by static exchange (`no-exchange-pruning`), the only such rule never tested by removing it, besides reverse futility | -30 to +5 | Quick test running | |
+| 2026-12-30 | After a reduced move does well, search it a ply deeper than normal if it beat the best score by more than 60 centipawns, and a ply less if by fewer than 8 (`lmr-deeper`) | -5 to +10 | Quick test waiting | |
 
 ## Merged without a match
 
