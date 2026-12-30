@@ -194,6 +194,11 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       - *Attacks:* also tell the network which piece attacks or defends which. A larger
         step, and slower to update. Cinder measured +33 Elo at 40+0.4 for it
         (<https://github.com/brunocodutra/cinder/pull/1158>).
+        Measured on 1,811 positions from the bot's games, all legal moves (2026-12-30): a move
+        changes 2.05 inputs now. If each piece also tells whether it is attacked and whether
+        it is defended, 4.74. If each pair of attacker and target is an input, 6.41, with 21.8
+        of them active. The attacks of both sides take 24 ns. Try the first way first: four
+        times as many inputs of the same kind, so little new code in the engine and trainer.
       - *Fixed nodes:* also test a new network with a fixed number of nodes per move, such
         as 25,000, as Cinder does. That separates its quality from its speed.
       - *More positions first:* with the 36 million positions of the first network, 256 hidden
