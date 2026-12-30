@@ -301,6 +301,12 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
         in a table with one slot for each key gave -5 Elo (see "Tested and left out").
         Try a few slots for each key, and replace the least useful one. Test with a
         table that fills up: a small `Hash`, or longer games.
+        Being tried since 2026-12-30 with four slots (`tt-buckets`). Other rules to try on
+        top of it, one at a time:
+        - keep an exact score or a deeper entry of the same position, unless it is old
+        - count exact scores and those with a move as more useful
+        - another weight for age than 4 plies for each search
+        - three slots of a smaller size in 32 bytes, so that more entries fit
 - [ ] **Better late move reductions** (`src/search.rs`): the formula, about 0.5 +
       ln(depth) * ln(move number) / 2, was chosen with the hand-written evaluation. Its
       numbers were tuned on 2026-12-29 and hardly changed. Reductions depend
