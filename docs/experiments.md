@@ -83,6 +83,7 @@ Largest possible gain first:
 | 2026-12-29 | Late move reductions also for captures that lose material, half as much (`lmr-captures`) | -3 to +8 | Bench 4.70M to 4.52M nodes. **-8 (-20 to +3)** in the quick test, 1,008 games | Dropped |
 | 2026-12-29 | Late move reductions: one ply more where a cutoff is expected (`lmr-cut-node`) | -3 to +12 | Bench 4.70M to 4.65M nodes. **+1 (-10 to +13)** in the quick test, 1,008 games. Full test after that of `lmr-history`, on top of it if that wins | |
 | 2026-12-30 | The normal build against the `own-games` build again, only to know the difference (+167 on 2026-12-28) | +50 to +100 | Match running | |
+| 2026-12-30 | Late move reductions with a stronger effect of the history (`lmr-history-2`): up to three plies, one for each 4,096 points, against `main-candidate` | -5 to +12 | Quick test waiting | |
 
 ## Merged without a match
 
