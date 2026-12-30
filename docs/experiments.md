@@ -85,6 +85,7 @@ Largest possible gain first:
 | 2026-12-30 | The normal build against the `own-games` build again, only to know the difference (+167 on 2026-12-28) | +50 to +100 | **+189 (+174 to +206)** at 5+0.05, 1,008 games, no losses on time | Only for information. The gap did not shrink, although the `own-games` version gained more in matches against its own older versions: such gains cannot be added up to compare two versions |
 | 2026-12-30 | Late move reductions with a stronger effect of the history (`lmr-history-2`): up to three plies, one for each 4,096 points, against `main-candidate` | -5 to +12 | Bench 4.70M to 5.95M nodes. **-16 (-28 to -4)** in the quick test, 1,008 games | Dropped. The weaker effect was +3, undecided: leave it to a later tuning |
 | 2026-12-30 | Hash table with four slots for each position (`tt-buckets`): a new entry replaces the least useful one, by depth and age, instead of always the only one | -3 to +10 with 64 MB; 0 to +20 with 4 MB, which fills up as the bot's does in long games | Bench 4.70M to 5.23M nodes, equal speed. Quick tests, 1,008 games each: 4 MB **-0 (-12 to +12)**, 64 MB **+2 (-9 to +14)**. Full test waiting, at most about 2,000 games | |
+| 2026-12-30 | A small opening book of its own: the 800 most likely positions, 30 seconds for each best move, with the network of v4.4. With against without the book, with a clock, from the first position | 0 to +15 | Being made on Kaggle's processors | |
 
 ## Merged without a match
 
