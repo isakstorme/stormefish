@@ -33,6 +33,8 @@ const _: () = assert!(
 /// score of a good capture, and subtracted for a losing one.
 const HASH_MOVE: i32 = 1_000_000;
 const CAPTURE: i32 = 100_000;
+/// How far a shallower search must beat beta to stop there, in centipawns.
+const PROBCUT_MARGIN: i32 = 180;
 
 /// The move played at a ply: the piece that moved and its destination.
 type Played = Option<(Piece, Square)>;
@@ -621,6 +623,24 @@ impl Searcher {
             }
         }
 
+        // ProbCut: if a good capture beats beta by a lot in a shallower search, the full
+        // search would very likely beat beta too (Michael Buro, "ProbCut: An Effective
+        // Selective Extension of the Alpha-Beta Algorithm", 1995).
+        let high = beta + PROBCUT_MARGIN;
+        let unlikely = entry.is_some_and(|e| {
+            e.depth as i32 >= depth - 3 && e.bound != Bound::Lower && from_tt(e.score as i32, ply) < high
+        });
+        if !pv_node && !in_check && depth >= 5 && beta.abs() < MATE_BOUND && excluded.is_none() && !unlikely
+        {
+            let score = self.probcut(board, depth, high, tt_move, ply);
+            if self.stopped {
+                return 0;
+            }
+            if let Some(score) = score {
+                return score;
+            }
+        }
+
         // This node's moves are `self.moves[first..end]`. The nodes below it add theirs
         // after them, and take them off again.
         let first = self.moves.len();
@@ -780,6 +800,57 @@ impl Searcher {
             bound,
         });
         best
+    }
+
+    /// Tries the captures that lose no material, first in the quiescence search and then 4 plies
+    /// shallower than `depth`. The score of the first that reaches `high`, if any.
+    fn probcut(
+        &mut self,
+        board: &Position,
+        depth: i32,
+        high: i32,
+        tt_move: Option<Move>,
+        ply: usize,
+    ) -> Option<i32> {
+        let first = self.moves.len();
+        add_noisy_moves(board, &mut self.moves);
+        let end = self.moves.len();
+        self.score_new_moves(board, first, tt_move, ply);
+        self.path.push(board.hash());
+        let mut found = None;
+        for i in 0..end - first {
+            let (score, mv) = pick(&mut self.moves[first..end], i);
+            if score < 0 {
+                break;
+            }
+            if score == HASH_MOVE && loses_material(board, mv) {
+                continue;
+            }
+            let mut next = board.clone();
+            next.play(mv);
+            self.tt.prefetch(next.hash());
+            self.played[ply] = moved(board, mv);
+            let mut s = -self.quiesce(&next, -high, -high + 1, ply + 1);
+            if s >= high && !self.stopped {
+                s = -self.pvs(&next, depth - 4, -high, -high + 1, ply + 1, true);
+            }
+            if self.stopped {
+                break;
+            }
+            if s >= high {
+                self.tt.store(board.hash(), Entry {
+                    mv: Some(mv),
+                    score: to_tt(s, ply) as i16,
+                    depth: (depth - 3).min(127) as i8,
+                    bound: Bound::Lower,
+                });
+                found = Some(s);
+                break;
+            }
+        }
+        self.path.pop();
+        self.moves.truncate(first);
+        found
     }
 
     /// Resolves captures so the static evaluation is never taken mid-exchange.
