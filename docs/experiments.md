@@ -93,8 +93,9 @@ Largest possible gain first:
 | 2026-12-30 | Release match of v4.5 built with `own-games`, against v4.4 at 5+0.05. New: 512 hidden values, no futility pruning of captures, ProbCut | +30 to +60 | **+32 (+20 to +44)**, 1,008 games, no losses on time | |
 | 2026-12-30 | ProbCut with a margin of 120 instead of 180 (`probcut-120`): stops more often | -8 to +8 | Bench 4.63M to 4.73M nodes. **-7 (-18 to +4)** in the quick test, 1,008 games | Dropped |
 | 2026-12-30 | ProbCut with a margin of 250 (`probcut-250`): stops less often | -8 to +8 | Bench 4.63M to 4.82M nodes. **-3 (-14 to +9)** in the quick test, 1,008 games | Dropped: 180 stays |
-| 2026-12-30 | Search without skipping moves that lose material by static exchange (`no-exchange-pruning`), the only such rule never tested by removing it, besides reverse futility | -30 to +5 | Quick test running | |
-| 2026-12-30 | After a reduced move does well, search it a ply deeper than normal if it beat the best score by more than 60 centipawns, and a ply less if by fewer than 8 (`lmr-deeper`) | -5 to +10 | Quick test waiting | |
+| 2026-12-30 | Search without skipping moves that lose material by static exchange (`no-exchange-pruning`), the only such rule never tested by removing it, besides reverse futility | -30 to +5 | Bench 4.63M to 5.31M nodes. **-19 (-30 to -7)** in the quick test, 1,008 games | Dropped: the rule stays |
+| 2026-12-30 | After a reduced move does well, search it a ply deeper than normal if it beat the best score by more than 60 centipawns, and a ply less if by fewer than 8 (`lmr-deeper`) | -5 to +10 | Bench 4.63M to 4.96M nodes. **+0 (-11 to +12)** in the quick test, 1,008 games | Full test |
+| 2026-12-30 | The same (`lmr-deeper`), full test of at most 4,032 games | -4 to +5 | Running | |
 
 ## Merged without a match
 
