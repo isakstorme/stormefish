@@ -375,6 +375,9 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       - After that, play the ideas again that lost or gained nothing with an earlier
         network: multi-cut, extending by two plies, and capture history. The search and
         the evaluation depend on each other, so improve them in turns.
+        After a new network, also test without each rule that is in the search now, one at a
+        time: ProbCut, razoring, reverse futility, futility and late move pruning. On
+        2026-12-29, futility pruning of captures had become harmful with a newer network.
 - [ ] **Automatic weight tuning** (`examples/`, Texel tuning): the piece values and
       square tables are the published PeSTO ones, and most other evaluation weights
       were chosen by hand. Tune them all together, king danger included:
