@@ -66,9 +66,6 @@ params! {
     /// Late move pruning: the number of quiet moves, and what depth squared adds.
     late_moves_100: 396, 400, 0..=1200;
     late_moves_depth_100: 179, 200, 50..=600;
-    /// Material that a quiet move or a capture may lose, for each ply of depth.
-    quiet_loss: 60, 60, 10..=200;
-    capture_loss: 97, 100, 20..=300;
     /// How far the other moves must score below a singular move.
     singular: 76, 80, 10..=200;
     /// The first aspiration window.

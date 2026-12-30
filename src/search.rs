@@ -701,14 +701,6 @@ impl Searcher {
                 }
             }
 
-            // Moves that lose material by static exchange, at low depth.
-            if !pv_node && !in_check && !gives_check && i > 0 && depth <= 6 && best > -MATE_BOUND {
-                let loss = if quiet { params::quiet_loss() } else { params::capture_loss() };
-                if score < CAPTURE && see(board, mv) < -loss * depth {
-                    continue;
-                }
-            }
-
             self.played[ply] = moved(board, mv);
             let nodes_before = self.nodes;
             let mut s;
