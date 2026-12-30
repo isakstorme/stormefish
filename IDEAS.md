@@ -199,6 +199,10 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
         it is defended, 4.74. If each pair of attacker and target is an input, 6.41, with 21.8
         of them active. The attacks of both sides take 24 ns. Try the first way first: four
         times as many inputs of the same kind, so little new code in the engine and trainer.
+        Speed in the engine (branch `attack-inputs`, with copied weights, so the same search):
+        33% slower with attacked and defended, 22% with only attacked, 15% with one state for
+        attacked and not defended. Next: teach the trainer all three, compare their errors
+        after short trainings, and train the best one fully.
       - *Fixed nodes:* also test a new network with a fixed number of nodes per move, such
         as 25,000, as Cinder does. That separates its quality from its speed.
       - *More positions first:* with the 36 million positions of the first network, 256 hidden
