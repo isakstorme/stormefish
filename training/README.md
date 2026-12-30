@@ -52,10 +52,14 @@ has none. It is set in the same way, also with `leela`:
 KING_BUCKETS=yes HIDDEN=1024 RESULT_SHARE=0.1 training/train.sh leela-kings /kaggle/working 120 leela
 ```
 
+`ATTACKS=attacked`, `hanging` or `both` trains a network whose inputs also tell
+[about attacks](#attacks); without it, or with `none`, they do not.
+
 `RESULT_SHARE` is how much of the game's result the network learns; the rest is the score.
 Without it, 0.3. The error is always measured with 0.3, so that it can be compared.
 
-Neither is part of the name, so choose one that tells them.
+None of these is part of the name, so choose one that tells them. For `ATTACKS` this matters
+most, because the file does not tell `attacked` and `hanging` apart.
 
 The size becomes part of the name: the network of the second command is
 `/kaggle/working/second-256/second-256.bin`. The script stops if that folder, or a
@@ -139,16 +143,17 @@ With `leela-2022`, add after "master-binpacks": "and by linrock in
    Stormefish's own games goes to `src/network-own-games.bin`, for the build with
    `--features own-games`.
 2. In `src/network.rs`, next to the name of the file, set `HIDDEN` to its size, `BUCKETS` to
-   `crate::king_buckets::COUNT` if it was trained with king buckets and otherwise to 1, and
+   `crate::king_buckets::COUNT` if it was trained with king buckets and otherwise to 1,
+   `ATTACKS` to the kind it was trained with (`Attacks::None` without `ATTACKS`), and
    `SCALE` to the size its scores should have. If the size is wrong, the engine does not compile,
    and says so. 400 is the scale of the training. The normal network uses 180, because
    those trained on Leela's games give about twice the scores.
 3. Replace the scores in the test `known_scores` in `src/network.rs` with those that
-   this prints, without a graphics card. The last number is `SCALE`; `train.sh` prints them
-   for 400:
+   this prints, without a graphics card. `none` is the kind of `ATTACKS`, and the last
+   number is `SCALE`; `train.sh` prints them for 400:
 
    ```
-   cargo run --release --manifest-path training/trainer/Cargo.toml -- scores src/network.bin 180
+   cargo run --release --manifest-path training/trainer/Cargo.toml -- scores none src/network.bin 180
    ```
 4. Run `cargo test --release --locked`, also with `--features own-games`. It
    checks that no number can overflow with the weights of this network.
@@ -198,6 +203,25 @@ One game in 100 is kept apart. `trainer evaluate` compares the error on those wi
 the error on positions trained on: if the first is clearly larger, the network
 remembers its positions instead of learning from them, and needs more data. Only a
 match shows whether a network plays better.
+
+### Attacks
+
+A piece can have other weights when it is attacked or defended: then there are 768 inputs for
+each state, inside each king bucket. `src/piece_states.rs` finds the states, with the engine's own
+code for attacks, and the trainer includes the same files. The kinds, for `ATTACKS`:
+
+| Kind | States | Piece in state 0 | Other states |
+|---|---|---|---|
+| `none` | 1 | all | |
+| `attacked` | 2 | not attacked | 1: attacked |
+| `hanging` | 2 | safe or defended | 1: attacked and not defended |
+| `both` | 4 | neither attacked nor defended | 1: defended, 2: attacked, 3: both |
+
+A pinned piece still attacks and defends, and nothing reaches through another piece. All states
+and areas share a part of each weight in training, as described above. `evaluate` and `scores`
+need the kind too, such as `trainer evaluate <folder> hanging <network.bin>`. They refuse a file
+with another number of states, but cannot tell `attacked` and `hanging` apart. In the trainer,
+finding the inputs of a position takes about 0.22 µs instead of 0.06 on a laptop, for one thread.
 
 ## Log
 

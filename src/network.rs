@@ -18,9 +18,13 @@
 //! of its side change. So for each of these cases, the evaluator keeps the last hidden values
 //! and updates those: a "Finny table", after Finn Eggers. Both ideas are described on
 //! <https://www.chessprogramming.org/NNUE>.
+//!
+//! The inputs can also tell whether a piece is attacked or defended (piece_states.rs): each
+//! state has inputs of its own, so a move then also changes those of pieces that stay.
 
 use crate::bitboard::BitBoard;
 use crate::king_buckets;
+use crate::piece_states::{Attacks, States};
 use crate::position::Position;
 use crate::types::{Color, Piece, Square};
 
@@ -28,6 +32,7 @@ use crate::types::{Color, Piece, Square};
 #[cfg(not(feature = "own-games"))]
 #[macro_use]
 mod chosen {
+    use crate::piece_states::Attacks;
     macro_rules! network_file { () => { "network.bin" }; }
     /// The number of hidden values, for each side. For a network of another size, change
     /// this and replace the file: see training/README.md.
@@ -37,22 +42,24 @@ mod chosen {
     /// Converts the output to centipawns. Training used 400, but this network then gives
     /// about twice the scores of the first ones, for which the search has its margins.
     pub const SCALE: i64 = 180;
-    /// 4 if the inputs also tell which pieces are attacked and defended, or 1.
-    pub const STATES: usize = 1;
+    /// What the inputs tell about attacks, as the network was trained. The size of the file
+    /// does not tell `Attacked` and `Hanging` apart.
+    pub const ATTACKS: Attacks = Attacks::None;
 }
 #[cfg(feature = "own-games")]
 #[macro_use]
 mod chosen {
+    use crate::piece_states::Attacks;
     macro_rules! network_file { () => { "network-own-games.bin" }; }
     pub const HIDDEN: usize = 512;
     pub const BUCKETS: usize = 1;
     pub const SCALE: i64 = 400;
-    pub const STATES: usize = 1;
+    pub const ATTACKS: Attacks = Attacks::None;
 }
-use chosen::{BUCKETS, HIDDEN, SCALE, STATES};
+use chosen::{ATTACKS, BUCKETS, HIDDEN, SCALE};
 
-/// The inputs for each king bucket: a piece on a square, in one of the states.
-const INPUTS: usize = 768 * STATES;
+/// Each piece has other weights in each of its states: see piece_states.rs.
+const STATES: usize = ATTACKS.states();
 
 /// The file as it is, to tell networks apart.
 pub const FILE: &[u8] = include_bytes!(network_file!());
@@ -74,8 +81,8 @@ type Values = [i16; HIDDEN];
 
 /// The file from the trainer: whole numbers of 2 bytes, lowest byte first.
 #[repr(C, align(64))]
-struct Network<const BUCKETS: usize> {
-    inputs: [[Values; INPUTS]; BUCKETS],
+struct Network<const BUCKETS: usize, const STATES: usize> {
+    inputs: [[[Values; 768]; STATES]; BUCKETS],
     biases: Values,
     /// For each output: for the hidden values of the side to move, then of the other side.
     outputs: [[Values; 2]; OUTPUTS],
@@ -86,16 +93,17 @@ struct Network<const BUCKETS: usize> {
 compile_error!("the network is stored with the lowest byte first");
 
 const _: () = assert!(
-    FILE.len() == size_of::<Network<BUCKETS>>(),
-    "HIDDEN or BUCKETS in src/network.rs does not fit the size of the network's file, \
+    FILE.len() == size_of::<Network<BUCKETS, STATES>>(),
+    "HIDDEN, BUCKETS or ATTACKS in src/network.rs does not fit the size of the network's file, \
      or it does not have 8 outputs",
 );
 
 // Safety: every field is an i16, for which any bytes are valid, and the compiler checks
 // that the sizes are equal.
-static NETWORK: Network<BUCKETS> = unsafe { std::mem::transmute(*include_bytes!(network_file!())) };
+static NETWORK: Network<BUCKETS, STATES> =
+    unsafe { std::mem::transmute(*include_bytes!(network_file!())) };
 
-impl<const BUCKETS: usize> Network<BUCKETS> {
+impl<const BUCKETS: usize, const STATES: usize> Network<BUCKETS, STATES> {
     /// The score for the side to move, before `SCALE`, from the hidden values as seen by
     /// White and by Black.
     fn unscaled_score(&self, [white, black]: &[Values; 2], board: &Position) -> i64 {
@@ -140,30 +148,20 @@ impl View {
 #[derive(Clone)]
 struct Scene {
     board: Position,
-    /// The squares attacked by White and by Black. Empty if the inputs do not tell.
-    attacked: [BitBoard; 2],
+    states: States,
 }
 
 impl Scene {
-    const EMPTY: Scene = Scene { board: Position::EMPTY, attacked: [BitBoard::EMPTY; 2] };
+    const EMPTY: Scene = Scene { board: Position::EMPTY, states: States::EMPTY };
 
-    fn new(board: &Position) -> Scene {
-        let attacked = match STATES {
-            1 => [BitBoard::EMPTY; 2],
-            _ => [Color::White, Color::Black].map(|side| board.attacked_by(side, board.occupied())),
-        };
-        Scene { board: board.clone(), attacked }
+    fn new<const S: usize>(board: &Position, attacks: Attacks) -> Scene {
+        let states = if S == 1 { States::EMPTY } else { board.piece_states(attacks) };
+        Scene { board: board.clone(), states }
     }
 
     /// The squares where the inputs differ: there is another piece, or it is in another state.
     fn changed_squares(&self, other: &Scene) -> BitBoard {
-        let states = (self.attacked[0] ^ other.attacked[0]) | (self.attacked[1] ^ other.attacked[1]);
-        self.board.changed_squares(&other.board) | (states & self.board.occupied())
-    }
-
-    /// Whether the piece of this colour on a square is attacked (2) and defended (1).
-    fn state(&self, color: Color, sq: Square) -> usize {
-        2 * self.attacked[!color as usize].has(sq) as usize + self.attacked[color as usize].has(sq) as usize
+        self.board.changed_squares(&other.board) | self.states.changed_squares(other.states)
     }
 }
 
@@ -202,13 +200,13 @@ struct Changes {
 
 impl Changes {
     /// The inputs of the pieces that a position has on these squares.
-    fn new(scene: &Scene, squares: BitBoard) -> Changes {
+    fn new<const S: usize>(scene: &Scene, squares: BitBoard) -> Changes {
         let board = &scene.board;
         let mut changes = Changes { list: [[0; 2]; 32], len: 0 };
         for color in [Color::White, Color::Black] {
             for sq in squares & board.colors(color) {
                 let piece = board.piece_on(sq).expect("the squares match the bitboards");
-                let state = 768 * scene.state(color, sq) as u16;
+                let state = if S == 1 { 0 } else { 768 * scene.states.of(sq) as u16 };
                 changes.list[changes.len] = inputs(color, piece, sq).map(|input| state + input);
                 changes.len += 1;
             }
@@ -222,8 +220,9 @@ impl Changes {
 }
 
 /// Evaluates positions, and remembers the hidden values of the last one at each ply.
-pub struct Evaluator<const B: usize = BUCKETS> {
-    network: &'static Network<B>,
+pub struct Evaluator<const B: usize = BUCKETS, const S: usize = STATES> {
+    network: &'static Network<B, S>,
+    attacks: Attacks,
     plies: Vec<Hidden>,
     /// The last position of each `View` that was not updated from another ply. With 6 buckets
     /// and 1024 values, about 50 kB.
@@ -233,16 +232,18 @@ pub struct Evaluator<const B: usize = BUCKETS> {
 impl Evaluator {
     /// For positions at plies 0 to `max_ply`.
     pub fn new(max_ply: usize) -> Evaluator {
-        Evaluator::with_network(&NETWORK, max_ply)
+        Evaluator::with_network(&NETWORK, ATTACKS, max_ply)
     }
 }
 
-impl<const B: usize> Evaluator<B> {
-    fn with_network(network: &'static Network<B>, max_ply: usize) -> Evaluator<B> {
+impl<const B: usize, const S: usize> Evaluator<B, S> {
+    fn with_network(network: &'static Network<B, S>, attacks: Attacks, max_ply: usize) -> Evaluator<B, S> {
+        assert_eq!(attacks.states(), S);
         let values = network.biases;
         let empty = OneSide { values, scene: Scene::EMPTY };
         Evaluator {
             network,
+            attacks,
             plies: vec![Hidden { values: [values; 2], scene: Scene::EMPTY }; max_ply + 1],
             kept: vec![[[empty.clone(), empty.clone()], [empty.clone(), empty]]; B],
         }
@@ -278,7 +279,7 @@ impl<const B: usize> Evaluator<B> {
             }
         }
         let Hidden { values: to, scene } = &mut rest[0];
-        *scene = Scene::new(board);
+        *scene = Scene::new::<S>(board, self.attacks);
         let sides = [Color::White, Color::Black];
         let Some(from) = from else {
             for side in sides {
@@ -287,13 +288,13 @@ impl<const B: usize> Evaluator<B> {
             return;
         };
         let changed = scene.changed_squares(&from.scene);
-        let added = Changes::new(scene, changed);
-        let removed = Changes::new(&from.scene, changed);
+        let added = Changes::new::<S>(scene, changed);
+        let removed = Changes::new::<S>(&from.scene, changed);
         for side in sides {
             let view = View::new::<B>(board, side);
             let to = &mut to[side as usize];
             if view == View::new::<B>(&from.scene.board, side) {
-                let weights = &self.network.inputs[view.bucket];
+                let weights = self.network.inputs[view.bucket].as_flattened();
                 change(&from.values[side as usize], weights, &added, &removed, side, view.mirror, to);
             } else {
                 refresh(self.network, &mut self.kept, scene, side, to);
@@ -307,8 +308,8 @@ type Kept = Vec<[[OneSide; 2]; 2]>;
 
 /// Computes the hidden values of one side when no position on another ply is close or has the
 /// same view, from the last position with this view.
-fn refresh<const B: usize>(
-    network: &Network<B>,
+fn refresh<const B: usize, const S: usize>(
+    network: &Network<B, S>,
     kept: &mut Kept,
     scene: &Scene,
     side: Color,
@@ -323,9 +324,9 @@ fn refresh<const B: usize>(
         *kept = OneSide { values: network.biases, scene: Scene::EMPTY };
         changed = board.occupied();
     }
-    let added = Changes::new(scene, changed);
-    let removed = Changes::new(&kept.scene, changed);
-    change(&kept.values, &network.inputs[bucket], &added, &removed, side, mirror, to);
+    let added = Changes::new::<S>(scene, changed);
+    let removed = Changes::new::<S>(&kept.scene, changed);
+    change(&kept.values, network.inputs[bucket].as_flattened(), &added, &removed, side, mirror, to);
     *kept = OneSide { values: *to, scene: scene.clone() };
 }
 
@@ -358,7 +359,7 @@ fast! {
     /// Copies hidden values, with the weights of some pieces added and others removed.
     fn change(
         from: &Values,
-        weights: &[Values; INPUTS],
+        weights: &[Values],
         added: &Changes,
         removed: &Changes,
         side: Color,
@@ -444,7 +445,7 @@ mod tests {
     use super::*;
 
     /// The score, computed from the definition, without updates or shortcuts.
-    fn slow_score<const B: usize>(network: &Network<B>, board: &Position) -> i32 {
+    fn slow_score<const B: usize, const S: usize>(network: &Network<B, S>, attacks: Attacks, board: &Position) -> i32 {
         let us = board.side_to_move();
         // The last number of pieces for each output but the last.
         let output = [5, 9, 13, 17, 21, 25, 29].iter().filter(|&&n| board.occupied().len() > n).count();
@@ -455,16 +456,21 @@ mod tests {
             let mirrored = B > 1 && king % 8 > 3;
             let seen = |sq: usize| if mirrored { sq / 8 * 8 + 7 - sq % 8 } else { sq };
             let bucket = if B > 1 { king_buckets::LAYOUT[seen(king) / 8 * 4 + seen(king) % 8] } else { 0 };
+            let active = board.occupied().map(|sq| {
+                let piece = board.piece_on(sq).unwrap() as usize;
+                let color = board.color_on(sq).unwrap();
+                let by = |color| !(board.attackers(sq, board.occupied()) & board.colors(color)).is_empty();
+                let state = match attacks {
+                    Attacks::None => 0,
+                    Attacks::Attacked => by(!color) as usize,
+                    Attacks::Hanging => (by(!color) && !by(color)) as usize,
+                    Attacks::Both => 2 * by(!color) as usize + by(color) as usize,
+                };
+                &network.inputs[bucket][state][384 * (color != side) as usize + 64 * piece + seen(turned(sq))]
+            });
+            let active: Vec<&Values> = active.collect();
             for i in 0..HIDDEN {
-                let mut value = network.biases[i] as i64;
-                for sq in board.occupied() {
-                    let piece = board.piece_on(sq).unwrap() as usize;
-                    let other = 384 * (board.color_on(sq) != Some(side)) as usize;
-                    let color = board.color_on(sq).unwrap();
-                    let by = |color| !(board.attackers(sq, board.occupied()) & board.colors(color)).is_empty();
-                    let state = if STATES > 1 { 2 * by(!color) as usize + by(color) as usize } else { 0 };
-                    value += network.inputs[bucket][768 * state + other + 64 * piece + seen(turned(sq))][i] as i64;
-                }
+                let value = network.biases[i] as i64 + active.iter().map(|w| w[i] as i64).sum::<i64>();
                 sum += value.clamp(0, 255).pow(2) * weights[i] as i64;
             }
         }
@@ -481,20 +487,20 @@ mod tests {
         let mut evaluator = Evaluator::new(1);
         for board in puzzles() {
             // Follows an unrelated position, and then its parent.
-            assert_eq!(evaluator.evaluate(&board, 0), slow_score(&NETWORK, &board), "{board}");
+            assert_eq!(evaluator.evaluate(&board, 0), slow_score(&NETWORK, ATTACKS, &board), "{board}");
             for mv in board.legal_moves() {
                 let mut next = board.clone();
                 next.play(mv);
-                assert_eq!(evaluator.evaluate(&next, 1), slow_score(&NETWORK, &next), "{board} {mv}");
+                assert_eq!(evaluator.evaluate(&next, 1), slow_score(&NETWORK, ATTACKS, &next), "{board} {mv}");
             }
         }
     }
 
     /// Plays random games on several plies, as a search does: with null moves, going back to
     /// earlier plies, and leaving some positions out.
-    fn follow_random_games<const B: usize>(network: &'static Network<B>) {
+    fn follow_random_games<const B: usize, const S: usize>(network: &'static Network<B, S>, attacks: Attacks) {
         const PLIES: usize = 30;
-        let mut evaluator = Evaluator::with_network(network, PLIES);
+        let mut evaluator = Evaluator::with_network(network, attacks, PLIES);
         let mut random = 1u64;
         let mut random = |below: usize| {
             // SplitMix64
@@ -534,7 +540,7 @@ mod tests {
                     next.play(mv);
                 }
                 if random(5) > 0 {
-                    assert_eq!(evaluator.evaluate(&next, path.len()), slow_score(network, &next), "{next}");
+                    assert_eq!(evaluator.evaluate(&next, path.len()), slow_score(network, attacks, &next), "{next}");
                 }
                 path.push(next);
             }
@@ -545,13 +551,17 @@ mod tests {
 
     #[test]
     fn scores_match_the_definition_in_random_games() {
-        follow_random_games(&NETWORK);
-        follow_random_games(made_up::<{ king_buckets::COUNT }>());
+        follow_random_games(&NETWORK, ATTACKS);
+        follow_random_games(made_up::<{ king_buckets::COUNT }, 1>(), Attacks::None);
+        follow_random_games(made_up::<{ king_buckets::COUNT }, 2>(), Attacks::Attacked);
+        follow_random_games(made_up::<{ king_buckets::COUNT }, 2>(), Attacks::Hanging);
+        follow_random_games(made_up::<{ king_buckets::COUNT }, 4>(), Attacks::Both);
+        follow_random_games(made_up::<1, 4>(), Attacks::Both);
     }
 
     #[test]
     fn mirrored_positions_have_the_same_score() {
-        let mut evaluator = Evaluator::with_network(made_up::<{ king_buckets::COUNT }>(), 0);
+        let mut evaluator = Evaluator::with_network(made_up::<{ king_buckets::COUNT }, 4>(), Attacks::Both, 0);
         for board in puzzles() {
             let fen = board.to_string();
             let mut fields = fen.split(' ');
@@ -602,15 +612,15 @@ mod tests {
         }
     }
 
-    /// A made-up network whose buckets and outputs differ, in the order of the file. The
+    /// A made-up network whose buckets, states and outputs differ, in the order of the file. The
     /// trainer's function with this name makes the same one. Only the first 128 hidden values
     /// are used, so the scores do not depend on `HIDDEN`.
-    fn made_up<const B: usize>() -> &'static Network<B> {
+    fn made_up<const B: usize, const S: usize>() -> &'static Network<B, S> {
         let row = |weight: &dyn Fn(usize) -> usize, middle: i16| -> Values {
             std::array::from_fn(|i| if i < 128 { weight(i) as i16 - middle } else { 0 })
         };
         let mut file = Vec::new();
-        for input in 0..768 * B {
+        for input in 0..768 * S * B {
             file.extend(row(&|i| (input * 7 + i * 13) % 61, 30));
         }
         file.extend(row(&|i| i * 5 % 101, 0));
@@ -625,36 +635,43 @@ mod tests {
         struct Line(#[allow(dead_code)] [i16; 32]);
         file.resize(file.len().next_multiple_of(32), 0);
         let lines: Vec<Line> = file.as_chunks().0.iter().map(|line| Line(*line)).collect();
-        assert_eq!(size_of_val(&lines[..]), size_of::<Network<B>>());
+        assert_eq!(size_of_val(&lines[..]), size_of::<Network<B, S>>());
         // Safety: the size and alignment are right, any numbers are valid, and it is never freed.
-        unsafe { &*lines.leak().as_ptr().cast::<Network<B>>() }
+        unsafe { &*lines.leak().as_ptr().cast::<Network<B, S>>() }
     }
 
     /// The trainer's test with this name has the same scores.
     #[test]
     fn made_up_network() {
-        let one = made_up::<1>();
-        let several = made_up::<{ king_buckets::COUNT }>();
-        fn check<const B: usize>(network: &'static Network<B>, fen: &str, score: i64) {
+        const SEVERAL: usize = king_buckets::COUNT;
+        fn check<const B: usize, const S: usize>(attacks: Attacks, fen: &str, score: i64) {
             let board = fen.parse().unwrap();
-            let mut evaluator = Evaluator::with_network(network, 0);
+            let mut evaluator = Evaluator::with_network(made_up::<B, S>(), attacks, 0);
             evaluator.update(&board, 0);
-            assert_eq!(network.unscaled_score(&evaluator.plies[0].values, &board), score, "{fen}");
+            let values = &evaluator.plies[0].values;
+            assert_eq!(evaluator.network.unscaled_score(values, &board), score, "{attacks:?}, {B} buckets: {fen}");
         }
-        for (fen, score, score_with_buckets) in [
-            ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", -5575, 26247),
-            ("r1bqkb1r/pppp1ppp/2n5/8/4n3/5N2/PPP2PPP/RNBQKB1R w KQkq - 0 1", 4673, -8874),
-            ("r1bq1rk1/ppp2ppp/8/3p4/3P4/8/PPP2PPP/R1BQ1RK1 b - - 0 1", 11500, 7547),
-            ("r4rk1/pp3ppp/2n5/3p4/3P4/2N5/PP3PPP/R4RK1 w - - 0 1", -10795, 1878),
-            ("4r1k1/pp3ppp/8/3p4/3P4/8/PP3PPP/4R1K1 b - - 0 1", 23837, 6263),
-            ("4k3/pp3p2/4r3/8/8/4R3/PP3P2/4K1N1 b - - 0 1", -9466, 2602),
-            ("4k3/p4r2/8/8/8/8/P4R2/4K3 w - - 0 1", 6317, 2317),
-            ("4k3/8/8/8/8/8/4P3/4K3 b - - 0 1", 1106, -6047),
-            ("2k4r/ppp5/8/8/8/8/1K3PPP/R7 w - - 0 1", -14842, 1122),
-            ("8/5k2/3p4/8/3K4/4P3/8/8 b - - 0 1", 1526, -4480),
+        // For each kind of `Attacks`, without and with king buckets.
+        for (fen, one, several) in [
+            ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", [-5575, -5575, -5575, 15631], [26247, 15538, 15538, 10417]),
+            ("r1bqkb1r/pppp1ppp/2n5/8/4n3/5N2/PPP2PPP/RNBQKB1R w KQkq - 0 1", [4673, 6914, 4673, 10135], [-8874, -5538, -3918, 1353]),
+            ("r1bq1rk1/ppp2ppp/8/3p4/3P4/8/PPP2PPP/R1BQ1RK1 b - - 0 1", [11500, 11500, 11500, -14473], [7547, 7547, 7547, -26007]),
+            ("r4rk1/pp3ppp/2n5/3p4/3P4/2N5/PP3PPP/R4RK1 w - - 0 1", [-10795, -14959, -14959, 13091], [1878, 4197, 4197, 24500]),
+            ("4r1k1/pp3ppp/8/3p4/3P4/8/PP3PPP/4R1K1 b - - 0 1", [23837, 25502, 25502, 8014], [6263, 7053, 7053, -6986]),
+            ("4k3/pp3p2/4r3/8/8/4R3/PP3P2/4K1N1 b - - 0 1", [-9466, -1907, -9466, -12421], [2602, -9662, -6620, 12459]),
+            ("4k3/p4r2/8/8/8/8/P4R2/4K3 w - - 0 1", [6317, 538, 6317, 1186], [2317, 3813, -1507, 6674]),
+            ("4k3/8/8/8/8/8/4P3/4K3 b - - 0 1", [1106, 1106, 1106, -630], [-6047, 2950, 2950, -5547]),
+            ("2k4r/ppp5/8/8/8/8/1K3PPP/R7 w - - 0 1", [-14842, 817, 817, 20281], [1122, -9428, -9428, -3960]),
+            ("8/5k2/3p4/8/3K4/4P3/8/8 b - - 0 1", [1526, 1526, 1526, -2344], [-4480, -2005, -2005, -10682]),
         ] {
-            check(one, fen, score);
-            check(several, fen, score_with_buckets);
+            check::<1, 1>(Attacks::None, fen, one[0]);
+            check::<1, 2>(Attacks::Attacked, fen, one[1]);
+            check::<1, 2>(Attacks::Hanging, fen, one[2]);
+            check::<1, 4>(Attacks::Both, fen, one[3]);
+            check::<SEVERAL, 1>(Attacks::None, fen, several[0]);
+            check::<SEVERAL, 2>(Attacks::Attacked, fen, several[1]);
+            check::<SEVERAL, 2>(Attacks::Hanging, fen, several[2]);
+            check::<SEVERAL, 4>(Attacks::Both, fen, several[3]);
         }
     }
 
@@ -691,7 +708,7 @@ mod tests {
         // No 32 pieces can make a hidden value too large for an i16, also when up to 31
         // others are added before they are removed.
         for i in 0..HIDDEN {
-            let largest = NETWORK.inputs.as_flattened().iter().map(|w| (w[i] as i32).abs()).max().unwrap();
+            let largest = NETWORK.inputs.as_flattened().as_flattened().iter().map(|w| (w[i] as i32).abs()).max().unwrap();
             assert!(63 * largest + (NETWORK.biases[i] as i32).abs() <= i16::MAX as i32);
         }
     }

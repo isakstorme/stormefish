@@ -7,7 +7,7 @@ use std::io;
 use bullet::game::{inputs::SparseInputType, outputs::OutputBuckets};
 use bulletformat::{BulletFormat, ChessBoard};
 
-use crate::inputs::{self, Inputs};
+use crate::inputs::{self, Attacks, Inputs};
 use crate::{ChooseOutput, OUTPUTS, QA, QB, RESULT_SHARE, SCALE, data};
 
 /// Positions to measure, at most, from each set.
@@ -27,7 +27,7 @@ const KNOWN: [&str; 8] = [
 ];
 
 /// quantised.bin: whole numbers of 2 bytes, lowest first. `hidden` weights for each
-/// of the 768 inputs of each king bucket, `hidden` biases, 2 * `hidden` weights for each
+/// of the 768 inputs of each state of a piece, for each king bucket, `hidden` biases, 2 * `hidden` weights for each
 /// output, and a bias for each output. There are 8 outputs, or only one in the older networks.
 pub struct Network {
     inputs: Inputs,
@@ -37,15 +37,17 @@ pub struct Network {
 }
 
 impl Network {
-    fn read(file: &str) -> io::Result<Network> {
-        Network::parse(&fs::read(file)?).ok_or_else(|| io::Error::other(format!("{file}: not a network")))
+    fn read(file: &str, attacks: Attacks) -> io::Result<Network> {
+        Network::parse(&fs::read(file)?, attacks)
+            .ok_or_else(|| io::Error::other(format!("{file}: not a network with attacks: {attacks:?}")))
     }
 
-    /// The size of the file tells the number of king buckets, hidden neurons and outputs.
-    pub fn parse(bytes: &[u8]) -> Option<Network> {
+    /// The size of the file tells the number of king buckets, hidden neurons and outputs. It does
+    /// not tell `Attacked` and `Hanging` apart, so `attacks` must be given.
+    pub fn parse(bytes: &[u8], attacks: Attacks) -> Option<Network> {
         let sizes = [(1, OUTPUTS), (1, 1), (inputs::COUNT, OUTPUTS), (inputs::COUNT, 1)];
         sizes.into_iter().find_map(|(buckets, outputs)| {
-            let for_each_hidden = 768 * buckets + 1 + 2 * outputs;
+            let for_each_hidden = 768 * buckets * attacks.states() + 1 + 2 * outputs;
             let hidden = (bytes.len() / 2).checked_sub(outputs)? / for_each_hidden;
             let size = for_each_hidden * hidden + outputs;
             // bullet fills the file up to a multiple of 64 bytes. The engine needs a multiple
@@ -54,12 +56,13 @@ impl Network {
                 return None;
             }
             let values = bytes.as_chunks::<2>().0[..size].iter().map(|b| i16::from_le_bytes(*b)).collect();
-            Some(Network { inputs: Inputs::new(buckets), hidden, outputs, values })
+            Some(Network { inputs: Inputs::new(buckets, attacks), hidden, outputs, values })
         })
     }
 
     fn size(&self) -> String {
-        format!("king buckets: {}, {} hidden neurons, outputs: {}", self.inputs.buckets(), self.hidden, self.outputs)
+        format!("king buckets: {}, attacks: {:?}, {} hidden neurons, outputs: {}",
+            self.inputs.buckets(), self.inputs.attacks, self.hidden, self.outputs)
     }
 
     fn to_bytes(&self) -> Vec<u8> {
@@ -138,12 +141,12 @@ fn sample(file: &str) -> io::Result<Vec<ChessBoard>> {
     }).collect())
 }
 
-pub fn evaluate(folder: &str, networks: &[&str]) -> io::Result<()> {
+pub fn evaluate(folder: &str, attacks: Attacks, networks: &[&str]) -> io::Result<()> {
     let (train, test) = (sample(&data::train_file(folder))?, sample(&data::test_file(folder))?);
     println!("Error on {} positions trained on, and {} from other games:", train.len(), test.len());
     println!("  {:.5}  {:.5}  always equal", error(&train, |_| 0), error(&test, |_| 0));
     for file in networks {
-        let network = Network::read(file)?;
+        let network = Network::read(file, attacks)?;
         println!("  {:.5}  {:.5}  {file} ({})", error(&train, |b| network.score(b)), error(&test, |b| network.score(b)), network.size());
     }
     Ok(())
@@ -151,8 +154,8 @@ pub fn evaluate(folder: &str, networks: &[&str]) -> io::Result<()> {
 
 /// Prints the scores that the test `known_scores` in the engine's src/network.rs expects, if its
 /// `SCALE` is this one.
-pub fn scores(file: &str, scale: i32) -> io::Result<()> {
-    let network = Network::read(file)?;
+pub fn scores(file: &str, attacks: Attacks, scale: i32) -> io::Result<()> {
+    let network = Network::read(file, attacks)?;
     println!("Scores of {file} ({}), scale {scale}:", network.size());
     for fen in KNOWN {
         println!("            (\"{fen}\", {}),", network.scaled_score(&format!("{fen} | 0 | 0.5").parse().unwrap(), scale));
@@ -161,23 +164,23 @@ pub fn scores(file: &str, scale: i32) -> io::Result<()> {
 }
 
 /// Writes a network with one output as one with 8 equal outputs, which gives the same scores.
-/// The engine reads only networks with 8.
+/// The engine reads only networks with 8. Those with one never tell about attacks.
 pub fn copy_output(old: &str, new: &str) -> io::Result<()> {
-    let network = Network::read(old)?
+    let network = Network::read(old, Attacks::None)?
         .with_copied_output()
         .ok_or_else(|| io::Error::other(format!("{old} has {OUTPUTS} outputs already")))?;
     fs::write(new, network.to_bytes())
 }
 
-/// The numbers of a made-up network whose king buckets and outputs differ. The engine's test
-/// `made_up_network` has the same network and scores.
+/// The numbers of a made-up network whose king buckets, states and outputs differ, with `copies`
+/// times 768 inputs. The engine's test `made_up_network` has the same network and scores.
 #[cfg(test)]
-pub fn made_up(hidden: usize, buckets: usize) -> Vec<i16> {
+pub fn made_up(hidden: usize, copies: usize) -> Vec<i16> {
     let row = |weight: &dyn Fn(usize) -> usize, middle: i16| -> Vec<i16> {
         (0..hidden).map(|i| if i < 128 { weight(i) as i16 - middle } else { 0 }).collect()
     };
     let mut values = Vec::new();
-    for input in 0..768 * buckets {
+    for input in 0..768 * copies {
         values.extend(row(&|i| (input * 7 + i * 13) % 61, 30));
     }
     values.extend(row(&|i| i * 5 % 101, 0));
@@ -190,22 +193,26 @@ pub fn made_up(hidden: usize, buckets: usize) -> Vec<i16> {
     values
 }
 
+#[cfg(test)]
+pub const ALL_ATTACKS: [Attacks; 4] = [Attacks::None, Attacks::Attacked, Attacks::Hanging, Attacks::Both];
+
 /// Its scores before they are scaled, for positions that use different outputs and buckets.
 #[cfg(test)]
-pub fn made_up_scores(buckets: usize) -> [(&'static str, i32); 10] {
+pub fn made_up_scores(buckets: usize, attacks: Attacks) -> [(&'static str, i32); 10] {
+    // In the order of `ALL_ATTACKS`, without and with king buckets.
     [
-        ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", -5575, 26247),
-        ("r1bqkb1r/pppp1ppp/2n5/8/4n3/5N2/PPP2PPP/RNBQKB1R w KQkq - 0 1", 4673, -8874),
-        ("r1bq1rk1/ppp2ppp/8/3p4/3P4/8/PPP2PPP/R1BQ1RK1 b - - 0 1", 11500, 7547),
-        ("r4rk1/pp3ppp/2n5/3p4/3P4/2N5/PP3PPP/R4RK1 w - - 0 1", -10795, 1878),
-        ("4r1k1/pp3ppp/8/3p4/3P4/8/PP3PPP/4R1K1 b - - 0 1", 23837, 6263),
-        ("4k3/pp3p2/4r3/8/8/4R3/PP3P2/4K1N1 b - - 0 1", -9466, 2602),
-        ("4k3/p4r2/8/8/8/8/P4R2/4K3 w - - 0 1", 6317, 2317),
-        ("4k3/8/8/8/8/8/4P3/4K3 b - - 0 1", 1106, -6047),
-        ("2k4r/ppp5/8/8/8/8/1K3PPP/R7 w - - 0 1", -14842, 1122),
-        ("8/5k2/3p4/8/3K4/4P3/8/8 b - - 0 1", 1526, -4480),
+        ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", [-5575, -5575, -5575, 15631], [26247, 15538, 15538, 10417]),
+        ("r1bqkb1r/pppp1ppp/2n5/8/4n3/5N2/PPP2PPP/RNBQKB1R w KQkq - 0 1", [4673, 6914, 4673, 10135], [-8874, -5538, -3918, 1353]),
+        ("r1bq1rk1/ppp2ppp/8/3p4/3P4/8/PPP2PPP/R1BQ1RK1 b - - 0 1", [11500, 11500, 11500, -14473], [7547, 7547, 7547, -26007]),
+        ("r4rk1/pp3ppp/2n5/3p4/3P4/2N5/PP3PPP/R4RK1 w - - 0 1", [-10795, -14959, -14959, 13091], [1878, 4197, 4197, 24500]),
+        ("4r1k1/pp3ppp/8/3p4/3P4/8/PP3PPP/4R1K1 b - - 0 1", [23837, 25502, 25502, 8014], [6263, 7053, 7053, -6986]),
+        ("4k3/pp3p2/4r3/8/8/4R3/PP3P2/4K1N1 b - - 0 1", [-9466, -1907, -9466, -12421], [2602, -9662, -6620, 12459]),
+        ("4k3/p4r2/8/8/8/8/P4R2/4K3 w - - 0 1", [6317, 538, 6317, 1186], [2317, 3813, -1507, 6674]),
+        ("4k3/8/8/8/8/8/4P3/4K3 b - - 0 1", [1106, 1106, 1106, -630], [-6047, 2950, 2950, -5547]),
+        ("2k4r/ppp5/8/8/8/8/1K3PPP/R7 w - - 0 1", [-14842, 817, 817, 20281], [1122, -9428, -9428, -3960]),
+        ("8/5k2/3p4/8/3K4/4P3/8/8 b - - 0 1", [1526, 1526, 1526, -2344], [-4480, -2005, -2005, -10682]),
     ]
-    .map(|(fen, one, several)| (fen, if buckets == 1 { one } else { several }))
+    .map(|(fen, one, several)| (fen, if buckets == 1 { one } else { several }[attacks as usize]))
 }
 
 #[cfg(test)]
@@ -215,6 +222,11 @@ mod tests {
     /// Hidden neurons and king buckets.
     const SIZES: [(usize, usize); 6] =
         [(128, 1), (256, 1), (1024, 1), (128, inputs::COUNT), (256, inputs::COUNT), (1024, inputs::COUNT)];
+
+    /// Every size with every kind of inputs.
+    fn networks() -> impl Iterator<Item = ((usize, usize), Attacks)> {
+        SIZES.into_iter().flat_map(|size| ALL_ATTACKS.map(|attacks| (size, attacks)))
+    }
 
     fn board(fen: &str) -> ChessBoard {
         format!("{fen} | 0 | 0.5").parse().unwrap()
@@ -236,14 +248,19 @@ mod tests {
 
     #[test]
     fn made_up_network() {
-        for (hidden, buckets) in SIZES {
-            let values = made_up(hidden, buckets);
-            let network = Network { inputs: Inputs::new(buckets), hidden, outputs: OUTPUTS, values };
-            let network = Network::parse(&network.to_bytes()).unwrap();
+        for ((hidden, buckets), attacks) in networks() {
+            let values = made_up(hidden, buckets * attacks.states());
+            let network = Network { inputs: Inputs::new(buckets, attacks), hidden, outputs: OUTPUTS, values };
+            let file = network.to_bytes();
+            let network = Network::parse(&file, attacks).unwrap();
             assert_eq!((network.hidden, network.inputs.buckets(), network.outputs), (hidden, buckets, OUTPUTS));
             assert!(network.with_copied_output().is_none());
-            for (fen, score) in made_up_scores(buckets) {
-                assert_eq!(network.unscaled_score(&board(fen)), score, "{fen}");
+            for (fen, score) in made_up_scores(buckets, attacks) {
+                assert_eq!(network.unscaled_score(&board(fen)), score, "{attacks:?}: {fen}");
+            }
+            // The wrong kind is refused if it has another number of states.
+            for other in ALL_ATTACKS {
+                assert_eq!(Network::parse(&file, other).is_some(), other.states() == attacks.states());
             }
         }
     }
@@ -253,12 +270,12 @@ mod tests {
         for (hidden, buckets) in SIZES {
             let mut values = made_up(hidden, buckets);
             values.truncate((768 * buckets + 3) * hidden + 1);
-            let old = Network { inputs: Inputs::new(buckets), hidden, outputs: 1, values };
-            let old = Network::parse(&old.to_bytes()).unwrap();
+            let old = Network { inputs: Inputs::new(buckets, Attacks::None), hidden, outputs: 1, values };
+            let old = Network::parse(&old.to_bytes(), Attacks::None).unwrap();
             assert_eq!((old.hidden, old.inputs.buckets(), old.outputs), (hidden, buckets, 1));
-            let new = Network::parse(&old.with_copied_output().unwrap().to_bytes()).unwrap();
+            let new = Network::parse(&old.with_copied_output().unwrap().to_bytes(), Attacks::None).unwrap();
             assert_eq!((new.hidden, new.inputs.buckets(), new.outputs), (hidden, buckets, OUTPUTS));
-            for (fen, _) in made_up_scores(buckets) {
+            for (fen, _) in made_up_scores(buckets, Attacks::None) {
                 assert_eq!(new.unscaled_score(&board(fen)), old.unscaled_score(&board(fen)), "{fen}");
             }
         }
@@ -281,9 +298,9 @@ mod tests {
         values[769 * hidden] = 640;
         values[769 * hidden + 1] = -640;
         let mut bytes: Vec<u8> = values.iter().flat_map(|value| value.to_le_bytes()).collect();
-        assert!(Network::parse(&bytes).is_none());
+        assert!(Network::parse(&bytes, Attacks::None).is_none());
         bytes.resize(bytes.len().next_multiple_of(64), 0);
-        let network = Network::parse(&bytes).unwrap();
+        let network = Network::parse(&bytes, Attacks::None).unwrap();
         assert_eq!(network.hidden, hidden);
         let score = |fen: &str| network.score(&format!("{fen} | 0 | 0.5").parse().unwrap());
         let white = score("4k3/8/8/8/8/8/PP6/4K3 w - - 0 1");

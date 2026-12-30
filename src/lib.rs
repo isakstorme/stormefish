@@ -8,6 +8,7 @@ pub mod network;
 pub mod params;
 pub mod perft;
 pub mod pgn;
+mod piece_states;
 pub mod position;
 pub mod san;
 pub mod search;

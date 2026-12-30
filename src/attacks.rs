@@ -9,7 +9,7 @@
 //! All tables are computed by the compiler.
 
 use crate::bitboard::BitBoard;
-use crate::types::{Color, Square};
+use crate::types::{Color, Piece, Square};
 
 const ROOK_STEPS: [(i32, i32); 4] = [(0, 1), (0, -1), (1, 0), (-1, 0)];
 const BISHOP_STEPS: [(i32, i32); 4] = [(1, 1), (1, -1), (-1, 1), (-1, -1)];
@@ -58,6 +58,26 @@ pub fn bishop(sq: Square, occupied: BitBoard) -> BitBoard {
 /// Squares a rook attacks, up to and including the first piece in each direction.
 pub fn rook(sq: Square, occupied: BitBoard) -> BitBoard {
     SLIDING[TABLES.rook[sq.index()].index(occupied)]
+}
+
+/// Every square attacked by the pieces of one colour, `own`, given all pieces of each kind and
+/// the occupied squares.
+pub fn by_color(color: Color, own: BitBoard, pieces: &[BitBoard; 6], occupied: BitBoard) -> BitBoard {
+    let of = |piece: Piece| own & pieces[piece as usize];
+    let mut attacked = pawns(color, of(Piece::Pawn));
+    for sq in of(Piece::King) {
+        attacked |= king(sq);
+    }
+    for sq in of(Piece::Knight) {
+        attacked |= knight(sq);
+    }
+    for sq in of(Piece::Bishop) | of(Piece::Queen) {
+        attacked |= bishop(sq, occupied);
+    }
+    for sq in of(Piece::Rook) | of(Piece::Queen) {
+        attacked |= rook(sq, occupied);
+    }
+    attacked
 }
 
 /// The diagonals through a square: a bishop's attacks on an empty board.
