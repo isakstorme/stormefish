@@ -327,6 +327,7 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
         pruning and the futility margins.
       - *Expected cut nodes:* reduce more where a move is expected to beat beta soon.
         The search must then pass on which kind of node it expects.
+        One ply more gave +1 (-4 to +5) on 2026-12-30: not merged (`lmr-cut-node`).
       - *Captures that lose material:* only quiet moves are reduced now. Reduce these
         too, but less.
         Half as much gave -8 (-20 to +3) in the quick test on 2026-12-29.
