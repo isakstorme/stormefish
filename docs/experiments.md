@@ -88,6 +88,9 @@ Largest possible gain first:
 | 2026-12-30 | A small opening book of its own: the 800 most likely positions, 30 seconds for each best move, with the network of v4.4, only for the bot | 0 to +15 | Being made on Kaggle's processors | No match (the user's decision): only the bot uses it |
 | 2026-12-30 | ProbCut (`probcut`): stop when a good capture beats beta by 180 centipawns in a search 4 plies shallower | 0 to +10 | Bench 4.70M to 4.63M nodes. **+4 (-7 to +16)** in the quick test, 1,008 games. Full test: **+7 (+2 to +12)** at 5+0.05, 4,032 games, won (LLR 4.30), no losses on time | Merged |
 | 2026-12-30 | `own-games`: ProbCut, which was tested only with the normal network | -5 to +15 | Bench 5.82M to 5.18M nodes. **+9 (-3 to +21)** in the quick test, 1,008 games | In this version too |
+| 2026-12-30 | Release match of v4.5: `release-v4.5` against v4.4 at 20+0.2. New: tuned numbers, no futility pruning of captures, ProbCut (+37 added up) | +15 to +40 | Running | |
+| 2026-12-30 | Rating of v4.5 on the CCRL scale (v4.4: 3609) | 3615 to 3650 | Running | |
+| 2026-12-30 | Release match of v4.5 built with `own-games`, against v4.4 at 5+0.05. New: 512 hidden values, no futility pruning of captures, ProbCut | +30 to +60 | Waiting | |
 
 ## Merged without a match
 
