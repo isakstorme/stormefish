@@ -34,7 +34,7 @@ const _: () = assert!(
 const HASH_MOVE: i32 = 1_000_000;
 const CAPTURE: i32 = 100_000;
 /// How far a shallower search must beat beta to stop there, in centipawns.
-const PROBCUT_MARGIN: i32 = 180;
+const PROBCUT_MARGIN: i32 = 120;
 
 /// The move played at a ply: the piece that moved and its destination.
 type Played = Option<(Piece, Square)>;
