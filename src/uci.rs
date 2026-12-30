@@ -19,7 +19,7 @@ use crate::searched_book::SearchedBook;
 use crate::time::Limits;
 use crate::types::Color;
 
-const DEFAULT_HASH_MB: usize = 64;
+const DEFAULT_HASH_MB: usize = 4;
 const DEFAULT_OVERHEAD_MS: u64 = 50;
 const MAX_THREADS: usize = 64;
 
