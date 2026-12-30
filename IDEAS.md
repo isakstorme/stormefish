@@ -201,8 +201,9 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
         times as many inputs of the same kind, so little new code in the engine and trainer.
         Speed in the engine (branch `attack-inputs`, with copied weights, so the same search):
         33% slower with attacked and defended, 22% with only attacked, 15% with one state for
-        attacked and not defended. Next: teach the trainer all three, compare their errors
-        after short trainings, and train the best one fully.
+        attacked and not defended (29%, 19% and 11.5% with the newer code). The trainer knows
+        all three (`ATTACKS`). Next: compare their errors after short trainings, and train the
+        best one fully.
       - *Fixed nodes:* also test a new network with a fixed number of nodes per move, such
         as 25,000, as Cinder does. That separates its quality from its speed.
       - *More positions first:* with the 36 million positions of the first network, 256 hidden
