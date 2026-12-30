@@ -86,7 +86,8 @@ Largest possible gain first:
 | 2026-12-30 | Late move reductions with a stronger effect of the history (`lmr-history-2`): up to three plies, one for each 4,096 points, against `main-candidate` | -5 to +12 | Bench 4.70M to 5.95M nodes. **-16 (-28 to -4)** in the quick test, 1,008 games | Dropped. The weaker effect was +3, undecided: leave it to a later tuning |
 | 2026-12-30 | Hash table with four slots for each position (`tt-buckets`): a new entry replaces the least useful one, by depth and age, instead of always the only one | -3 to +10 with 64 MB; 0 to +20 with 4 MB, which fills up as the bot's does in long games | Bench 4.70M to 5.23M nodes, equal speed. Quick tests, 1,008 games each: 4 MB **-0 (-12 to +12)**, 64 MB **+2 (-9 to +14)**. Full test, 64 MB: **-5 (-11 to +2)** at 5+0.05, 2,016 games, lost (LLR -3.44), no losses on time | Dropped: one slot that is always replaced is simpler and not weaker |
 | 2026-12-30 | A small opening book of its own: the 800 most likely positions, 30 seconds for each best move, with the network of v4.4, only for the bot | 0 to +15 | Being made on Kaggle's processors | No match (the user's decision): only the bot uses it |
-| 2026-12-30 | ProbCut (`probcut`): stop when a good capture beats beta by 180 centipawns in a search 4 plies shallower | 0 to +10 | Bench 4.70M to 4.63M nodes. **+4 (-7 to +16)** in the quick test, 1,008 games. Full test running, at most about 4,000 games | |
+| 2026-12-30 | ProbCut (`probcut`): stop when a good capture beats beta by 180 centipawns in a search 4 plies shallower | 0 to +10 | Bench 4.70M to 4.63M nodes. **+4 (-7 to +16)** in the quick test, 1,008 games. Full test: **+7 (+2 to +12)** at 5+0.05, 4,032 games, won (LLR 4.30), no losses on time | Being reviewed |
+| 2026-12-30 | `own-games`: ProbCut, which was tested only with the normal network | -5 to +15 | Quick test running | |
 
 ## Merged without a match
 
