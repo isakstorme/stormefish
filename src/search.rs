@@ -729,7 +729,10 @@ impl Searcher {
                 }
                 s = -self.pvs(&next, depth - 1 - r, -alpha - 1, -alpha, ply + 1, true);
                 if s > alpha && r > 0 {
-                    s = -self.pvs(&next, depth - 1, -alpha - 1, -alpha, ply + 1, true);
+                    // Deeper than normal if it did much better than expected, and less deep if
+                    // it did only just better.
+                    let more = (s > best + 60) as i32 - (s < best + 8) as i32;
+                    s = -self.pvs(&next, depth - 1 + more, -alpha - 1, -alpha, ply + 1, true);
                 }
                 if s > alpha && s < beta {
                     s = -self.pvs(&next, depth - 1, -beta, -alpha, ply + 1, true);
