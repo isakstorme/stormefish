@@ -303,6 +303,7 @@ impl Searcher {
     /// position in the game. Returns `None` only if there are no moves to
     /// choose from.
     pub fn search(&mut self, board: &Position, game: &[u64], limits: &Limits) -> Option<(Move, i32)> {
+        self.tt.new_search();
         if self.helpers.is_empty() {
             return self.search_alone(board, game, limits);
         }
