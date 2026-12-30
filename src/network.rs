@@ -37,6 +37,8 @@ mod chosen {
     /// Converts the output to centipawns. Training used 400, but this network then gives
     /// about twice the scores of the first ones, for which the search has its margins.
     pub const SCALE: i64 = 180;
+    /// 4 if the inputs also tell which pieces are attacked and defended, or 1.
+    pub const STATES: usize = 1;
 }
 #[cfg(feature = "own-games")]
 #[macro_use]
@@ -45,8 +47,12 @@ mod chosen {
     pub const HIDDEN: usize = 512;
     pub const BUCKETS: usize = 1;
     pub const SCALE: i64 = 400;
+    pub const STATES: usize = 1;
 }
-use chosen::{BUCKETS, HIDDEN, SCALE};
+use chosen::{BUCKETS, HIDDEN, SCALE, STATES};
+
+/// The inputs for each king bucket: a piece on a square, in one of the states.
+const INPUTS: usize = 768 * STATES;
 
 /// The file as it is, to tell networks apart.
 pub const FILE: &[u8] = include_bytes!(network_file!());
@@ -69,7 +75,7 @@ type Values = [i16; HIDDEN];
 /// The file from the trainer: whole numbers of 2 bytes, lowest byte first.
 #[repr(C, align(64))]
 struct Network<const BUCKETS: usize> {
-    inputs: [[Values; 768]; BUCKETS],
+    inputs: [[Values; INPUTS]; BUCKETS],
     biases: Values,
     /// For each output: for the hidden values of the side to move, then of the other side.
     outputs: [[Values; 2]; OUTPUTS],
@@ -130,13 +136,44 @@ impl View {
     }
 }
 
+/// A position, and what its inputs need besides the pieces.
+#[derive(Clone)]
+struct Scene {
+    board: Position,
+    /// The squares attacked by White and by Black. Empty if the inputs do not tell.
+    attacked: [BitBoard; 2],
+}
+
+impl Scene {
+    const EMPTY: Scene = Scene { board: Position::EMPTY, attacked: [BitBoard::EMPTY; 2] };
+
+    fn new(board: &Position) -> Scene {
+        let attacked = match STATES {
+            1 => [BitBoard::EMPTY; 2],
+            _ => [Color::White, Color::Black].map(|side| board.attacked_by(side, board.occupied())),
+        };
+        Scene { board: board.clone(), attacked }
+    }
+
+    /// The squares where the inputs differ: there is another piece, or it is in another state.
+    fn changed_squares(&self, other: &Scene) -> BitBoard {
+        let states = (self.attacked[0] ^ other.attacked[0]) | (self.attacked[1] ^ other.attacked[1]);
+        self.board.changed_squares(&other.board) | (states & self.board.occupied())
+    }
+
+    /// Whether the piece of this colour on a square is attacked (2) and defended (1).
+    fn state(&self, color: Color, sq: Square) -> usize {
+        2 * self.attacked[!color as usize].has(sq) as usize + self.attacked[color as usize].has(sq) as usize
+    }
+}
+
 /// The hidden values of a position.
 #[derive(Clone)]
 #[repr(align(64))]
 struct Hidden {
     /// As seen by White and by Black.
     values: [Values; 2],
-    board: Position,
+    scene: Scene,
 }
 
 /// The hidden values of a position as seen by one side.
@@ -144,11 +181,11 @@ struct Hidden {
 #[repr(align(64))]
 struct OneSide {
     values: Values,
-    board: Position,
+    scene: Scene,
 }
 
 /// The inputs for a piece on a square, as seen by White and by Black, for the first bucket
-/// and without mirroring. Each sees its own pieces first, and the board from its own side.
+/// and state, without mirroring. Each sees its own pieces first, and the board from its own side.
 fn inputs(color: Color, piece: Piece, sq: Square) -> [u16; 2] {
     let input = |other_side: bool, sq: usize| 384 * other_side as usize + 64 * piece as usize + sq;
     [
@@ -165,12 +202,14 @@ struct Changes {
 
 impl Changes {
     /// The inputs of the pieces that a position has on these squares.
-    fn new(board: &Position, squares: BitBoard) -> Changes {
+    fn new(scene: &Scene, squares: BitBoard) -> Changes {
+        let board = &scene.board;
         let mut changes = Changes { list: [[0; 2]; 32], len: 0 };
         for color in [Color::White, Color::Black] {
             for sq in squares & board.colors(color) {
                 let piece = board.piece_on(sq).expect("the squares match the bitboards");
-                changes.list[changes.len] = inputs(color, piece, sq);
+                let state = 768 * scene.state(color, sq) as u16;
+                changes.list[changes.len] = inputs(color, piece, sq).map(|input| state + input);
                 changes.len += 1;
             }
         }
@@ -201,10 +240,10 @@ impl Evaluator {
 impl<const B: usize> Evaluator<B> {
     fn with_network(network: &'static Network<B>, max_ply: usize) -> Evaluator<B> {
         let values = network.biases;
-        let empty = OneSide { values, board: Position::EMPTY };
+        let empty = OneSide { values, scene: Scene::EMPTY };
         Evaluator {
             network,
-            plies: vec![Hidden { values: [values; 2], board: Position::EMPTY }; max_ply + 1],
+            plies: vec![Hidden { values: [values; 2], scene: Scene::EMPTY }; max_ply + 1],
             kept: vec![[[empty.clone(), empty.clone()], [empty.clone(), empty]]; B],
         }
     }
@@ -220,7 +259,7 @@ impl<const B: usize> Evaluator<B> {
 
     /// Makes the hidden values at `ply` those of this position.
     fn update(&mut self, board: &Position, ply: usize) {
-        if board.changed_squares(&self.plies[ply].board).is_empty() {
+        if board.changed_squares(&self.plies[ply].scene.board).is_empty() {
             return;
         }
         // Start from the parent. If it was not evaluated, another position is at its ply,
@@ -229,7 +268,7 @@ impl<const B: usize> Evaluator<B> {
         let mut from = None;
         let mut changed = board.occupied();
         for earlier in before.iter().rev().take(2) {
-            let squares = board.changed_squares(&earlier.board);
+            let squares = board.changed_squares(&earlier.scene.board);
             if squares.len() < changed.len() {
                 (from, changed) = (Some(earlier), squares);
             }
@@ -238,25 +277,26 @@ impl<const B: usize> Evaluator<B> {
                 break;
             }
         }
-        let Hidden { values: to, board: to_board } = &mut rest[0];
-        *to_board = board.clone();
+        let Hidden { values: to, scene } = &mut rest[0];
+        *scene = Scene::new(board);
         let sides = [Color::White, Color::Black];
         let Some(from) = from else {
             for side in sides {
-                refresh(self.network, &mut self.kept, board, side, &mut to[side as usize]);
+                refresh(self.network, &mut self.kept, scene, side, &mut to[side as usize]);
             }
             return;
         };
-        let added = Changes::new(board, changed);
-        let removed = Changes::new(&from.board, changed);
+        let changed = scene.changed_squares(&from.scene);
+        let added = Changes::new(scene, changed);
+        let removed = Changes::new(&from.scene, changed);
         for side in sides {
             let view = View::new::<B>(board, side);
             let to = &mut to[side as usize];
-            if view == View::new::<B>(&from.board, side) {
+            if view == View::new::<B>(&from.scene.board, side) {
                 let weights = &self.network.inputs[view.bucket];
                 change(&from.values[side as usize], weights, &added, &removed, side, view.mirror, to);
             } else {
-                refresh(self.network, &mut self.kept, board, side, to);
+                refresh(self.network, &mut self.kept, scene, side, to);
             }
         }
     }
@@ -270,22 +310,23 @@ type Kept = Vec<[[OneSide; 2]; 2]>;
 fn refresh<const B: usize>(
     network: &Network<B>,
     kept: &mut Kept,
-    board: &Position,
+    scene: &Scene,
     side: Color,
     to: &mut Values,
 ) {
+    let board = &scene.board;
     let View { bucket, mirror } = View::new::<B>(board, side);
     let kept = &mut kept[bucket][mirror as usize % 2][side as usize];
-    let mut changed = board.changed_squares(&kept.board);
+    let mut changed = scene.changed_squares(&kept.scene);
     if changed.len() >= board.occupied().len() {
         // Starting from nothing is as fast, and keeps the numbers small.
-        *kept = OneSide { values: network.biases, board: Position::EMPTY };
+        *kept = OneSide { values: network.biases, scene: Scene::EMPTY };
         changed = board.occupied();
     }
-    let added = Changes::new(board, changed);
-    let removed = Changes::new(&kept.board, changed);
+    let added = Changes::new(scene, changed);
+    let removed = Changes::new(&kept.scene, changed);
     change(&kept.values, &network.inputs[bucket], &added, &removed, side, mirror, to);
-    *kept = OneSide { values: *to, board: board.clone() };
+    *kept = OneSide { values: *to, scene: scene.clone() };
 }
 
 /// Defines a function twice: for any processor, and for those with AVX2, where the
@@ -317,7 +358,7 @@ fast! {
     /// Copies hidden values, with the weights of some pieces added and others removed.
     fn change(
         from: &Values,
-        weights: &[Values; 768],
+        weights: &[Values; INPUTS],
         added: &Changes,
         removed: &Changes,
         side: Color,
@@ -419,7 +460,10 @@ mod tests {
                 for sq in board.occupied() {
                     let piece = board.piece_on(sq).unwrap() as usize;
                     let other = 384 * (board.color_on(sq) != Some(side)) as usize;
-                    value += network.inputs[bucket][other + 64 * piece + seen(turned(sq))][i] as i64;
+                    let color = board.color_on(sq).unwrap();
+                    let by = |color| !(board.attackers(sq, board.occupied()) & board.colors(color)).is_empty();
+                    let state = if STATES > 1 { 2 * by(!color) as usize + by(color) as usize } else { 0 };
+                    value += network.inputs[bucket][768 * state + other + 64 * piece + seen(turned(sq))][i] as i64;
                 }
                 sum += value.clamp(0, 255).pow(2) * weights[i] as i64;
             }
