@@ -347,7 +347,8 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       not only by the pieces.
 - [ ] **More from the singular search:** stop at once when several moves beat beta
       (multi-cut), and extend by two plies when the table move is better by far.
-- [ ] **ProbCut:** stop when a shallow search of a good capture beats beta by a margin.
+- [x] **ProbCut:** stop when a shallow search of a good capture beats beta by a margin.
+      +7 Elo on 2026-12-30. The margin and depths were not tuned: add them at the next tuning.
 - [ ] **Tune the search parameters**, after the neural network, since the margins
       depend on the scale of the evaluation:
       - First test each pruning rule in `src/search.rs` by removing it, one at a time,
