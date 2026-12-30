@@ -262,7 +262,8 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       - *Tried:* 1.5 times as long for each move when pondering, since part of it is free
         (`ponder-time`): +1 Elo (-4 to +7) in 3,024 games at 5+0.05, so not merged. If it is
         tried again, do it at a longer time control, or only with an increment.
-- [ ] **An opening book of its own:** positions that Stormefish has searched in
+- [x] **An opening book of its own** (a small one since 2026-12-30, 800 positions, only for
+      the bot; make it again after a new network, and larger if it helps): positions that Stormefish has searched in
       advance, so it saves time in the opening and still plays its own moves. On
       Lichess it now plays without a book, and spent about 5 seconds a move in the
       opening of a 3+1 game. Do this after the next network, since a stronger engine

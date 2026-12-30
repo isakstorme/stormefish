@@ -11,7 +11,7 @@ engine:
   ponder: true              # think in the opponent's time too; false turns it off, and saves
                             # heat and battery. lichess-bot sets the engine's option Ponder
   polyglot:
-    enabled: false          # the engine can read a book of its own: the option BookFile
+    enabled: false          # the engine has a book of its own, own.book, which scripts/run_bot.sh adds
   online_moves:
     online_egtb:            # Lichess's tablebase plays perfectly with 7 or fewer pieces
       enabled: true

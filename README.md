@@ -97,9 +97,10 @@ themselves. The engine never ponders without being asked to.
 
 ## Opening book
 
-Stormefish has no opening book yet, and thinks about every move. It can search positions in
-advance and save the results, so that it plays its own openings without using its clock.
-First count which moves people play. The
+Stormefish can search positions in advance and save the results, so that it plays its own
+openings without using its clock. The bot on Lichess uses such a book, `lichess/own.book`,
+with the 800 most common positions; delete the file to play without it. Elsewhere the
+engine thinks about every move. To make a book, first count which moves people play. The
 [Lichess database](https://database.lichess.org) (CC0) is a good source, and the first
 400 MB of a month (30 GB) should be enough:
 

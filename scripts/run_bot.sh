@@ -56,6 +56,15 @@ if [[ -s server.conf ]]; then
 fi
 scripts/stop_bot.sh
 cp lichess/config.yml lichess-bot/config.yml
+# The engine needs the full path of its opening book.
+if [[ -s lichess/own.book ]]; then
+    book=$(python3 -c 'import json, sys; print(json.dumps(sys.argv[1]))' "$PWD/lichess/own.book")
+    BOOK=$book perl -pi -e 's/^(  uci_options:.*)$/$1\n    BookFile: $ENV{BOOK}/' lichess-bot/config.yml
+    if ! grep -q '^    BookFile: ' lichess-bot/config.yml; then
+        echo "Could not set the opening book in lichess-bot/config.yml" >&2
+        exit 1
+    fi
+fi
 if [[ ${STORMEFISH_MATCHMAKING:-0} == 1 ]]; then
     sed -i 's/^\(  allow_matchmaking:\) false/\1 true/' lichess-bot/config.yml
     if ! grep -q '^  allow_matchmaking: true' lichess-bot/config.yml; then
