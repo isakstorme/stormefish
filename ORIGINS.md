@@ -69,3 +69,4 @@ Licences and links are in the [credits](README.md#credits) and in
 | 2026-12-27 | v4 | First neural network, trained on Stormefish's own games |
 | 2026-12-28 | v4.2 | Network trained on Leela's games; the other remains as the option `own-games` |
 | 2026-12-29 | v4.4 | |
+| 2026-12-30 | v4.5 | |

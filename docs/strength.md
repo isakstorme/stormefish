@@ -155,3 +155,23 @@ each, balanced openings, each played with both colours. Trinity was the official
 
 8 wins, 124 draws, 68 losses (35.0%): -108 Elo (95% -137 to -80). No losses on time. The
 forecast was 37 to 47%.
+
+## 2026-12-30, v4.5, CCRL scale
+
+204 games against each engine at 10+0.1, 1 thread (run 52737294085), the same engines as
+for v4.4.
+
+| Opponent | CCRL blitz | Wins | Draws | Losses | Score | Rating |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| avalanche-2.1.0 | 3391 | 154 | 50 | 0 | 87.7% | 3733 |
+| carp-3.0.1 | 3525 | 92 | 108 | 4 | 71.6% | 3685 |
+| sirius-9.0 | 3528 | 64 | 119 | 21 | 60.5% | 3602 |
+| akimbo-1.0.0 | 3569 | 47 | 139 | 18 | 57.1% | 3619 |
+| blackmarlin-9.0 | 3590 | 35 | 153 | 16 | 54.7% | 3622 |
+
+Estimated CCRL blitz rating: 3643 ± 13
+
+Against v4.4 at 20+0.2: +28 Elo (95% +19 to +37) in 1,008 games. The build with the
+network from Stormefish's own games, against that of v4.4 at 5+0.05: +32 Elo (95% +20 to
++44) in 1,008 games. Every opponent scored less than half, so the next version needs
+stronger ones.
