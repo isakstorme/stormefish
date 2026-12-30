@@ -707,7 +707,7 @@ impl Searcher {
                     r += !improving as i32;
                     // Less for moves that did well before, and more for those that did not.
                     // The scores of killer moves are higher than all others.
-                    r -= (score / 8192).clamp(-2, 2);
+                    r -= (score / 4096).clamp(-3, 3);
                     r = r.clamp(0, depth - 2);
                 }
                 s = -self.pvs(&next, depth - 1 - r, -alpha - 1, -alpha, ply + 1, true);
