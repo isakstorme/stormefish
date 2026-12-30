@@ -84,6 +84,7 @@ Largest possible gain first:
 | 2026-12-29 | Late move reductions: one ply more where a cutoff is expected (`lmr-cut-node`) | -3 to +12 | Bench 4.70M to 4.65M nodes. **+1 (-10 to +13)** in the quick test, 1,008 games. Full test after that of `lmr-history`, on top of it if that wins | |
 | 2026-12-30 | The normal build against the `own-games` build again, only to know the difference (+167 on 2026-12-28) | +50 to +100 | **+189 (+174 to +206)** at 5+0.05, 1,008 games, no losses on time | Only for information. The gap did not shrink, although the `own-games` version gained more in matches against its own older versions: such gains cannot be added up to compare two versions |
 | 2026-12-30 | Late move reductions with a stronger effect of the history (`lmr-history-2`): up to three plies, one for each 4,096 points, against `main-candidate` | -5 to +12 | Quick test waiting | |
+| 2026-12-30 | Hash table with four slots for each position (`tt-buckets`): a new entry replaces the least useful one, by depth and age, instead of always the only one | -3 to +10 with 64 MB; 0 to +20 with 4 MB, which fills up as the bot's does in long games | Bench 4.70M to 5.23M nodes, equal speed. Quick tests waiting | |
 
 ## Merged without a match
 
