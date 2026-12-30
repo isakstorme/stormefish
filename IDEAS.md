@@ -320,11 +320,14 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
         The search must then pass on which kind of node it expects.
       - *Captures that lose material:* only quiet moves are reduced now. Reduce these
         too, but less.
+        Half as much gave -8 (-20 to +3) in the quick test on 2026-12-29.
       - *After a reduced move does well:* search it one ply deeper than normal when it
         beat alpha by a lot, and one less when only just.
       - *History:* reducing by the history score gave about -1 Elo at 50 ms per move with
         the old evaluation. Try again only after continuation history, which knows
         more about each move.
+        Tried on 2026-12-29 with the network: +3 (-1 to +8) with up to two plies, -16 with a
+        stronger effect. Add it at the next tuning, with its strength as one of the numbers.
 - [x] **Correction history:** remember how far the static evaluation was from the result of
       the search, for each pawn structure, and correct the evaluation by it the next time.
       Every pruning rule uses the evaluation, so they all become more reliable. See
