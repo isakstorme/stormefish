@@ -6,6 +6,7 @@ edition = "2024"
 [features]
 # Use the network trained only on Stormefish's own games, instead of the strongest one.
 own-games = []
+default = ["own-games"]
 # Make the numbers in src/params.rs UCI options, for examples/tune.rs. A bit slower.
 tune = []
 
