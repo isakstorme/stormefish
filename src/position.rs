@@ -9,6 +9,7 @@ use std::str::FromStr;
 
 use crate::attacks;
 use crate::bitboard::BitBoard;
+use crate::piece_states::{Attacks, States};
 use crate::types::{Color, Move, Piece, Square};
 
 /// Castling rights are four bits: `1 << (2 * color + wing)`.
@@ -155,19 +156,12 @@ impl Position {
 
     /// Every square attacked by a colour, given these occupied squares.
     pub fn attacked_by(&self, color: Color, occupied: BitBoard) -> BitBoard {
-        let queens = self.pieces(Piece::Queen);
-        let mut attacked = attacks::pawns(color, self.colored_pieces(color, Piece::Pawn))
-            | attacks::king(self.king(color));
-        for sq in self.colored_pieces(color, Piece::Knight) {
-            attacked |= attacks::knight(sq);
-        }
-        for sq in self.colors(color) & (self.pieces(Piece::Bishop) | queens) {
-            attacked |= attacks::bishop(sq, occupied);
-        }
-        for sq in self.colors(color) & (self.pieces(Piece::Rook) | queens) {
-            attacked |= attacks::rook(sq, occupied);
-        }
-        attacked
+        attacks::by_color(color, self.colors(color), &self.pieces, occupied)
+    }
+
+    /// What the inputs of the network tell about each piece besides where it stands.
+    pub(crate) fn piece_states(&self, attacks: Attacks) -> States {
+        States::new(attacks, &self.colors, &self.pieces)
     }
 
     /// Whether the en passant capture from `from` to `to` keeps the king safe. It
