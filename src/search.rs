@@ -515,8 +515,9 @@ impl Searcher {
         let in_check = !board.checkers().is_empty();
         // Cleared before any early return, so no entry from another line is left here.
         self.evals[ply] = None;
+        // The quiescence search only follows captures, so it would miss the answers to a check.
         if in_check {
-            depth += 1;
+            depth = depth.max(1);
         }
         if depth <= 0 {
             return self.quiesce(board, alpha, beta, ply);
