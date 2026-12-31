@@ -113,6 +113,7 @@ The bench nodes are the same, so only the speed can change.
 | 2026-12-27 | A book of positions searched in advance (`BookFile`, `examples/build_book.rs`): off by default | The same |
 | 2026-12-28 | No evaluation in check in the main search (`faster-network`) | 1.0% to 1.6% fewer instructions; the time saved is too small to measure on a busy laptop |
 | 2026-12-28 | Fetch table entries early on ARM too (`arm`) | +5.5% on GitHub's ARM computers, from 1.80 to 1.90 million nodes per second. Nothing changes on Intel and AMD |
+| 2026-12-31 | `MultiPV` (off by default) and `searchmoves`, for analysis (`multipv`) | The same |
 
 ## Tried without a match
 

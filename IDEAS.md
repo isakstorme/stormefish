@@ -7,10 +7,10 @@ Features that might be added. Nothing here is decided or in progress.
 Basic analysis already works in any UCI chess program: infinite search, `stop`,
 evaluation, depth and best line. These would make it more useful:
 
-- [ ] **MultiPV:** show the best few moves with evaluations, not just one
+- [x] **MultiPV:** show the best few moves with evaluations, not just one
 - [ ] **More search info:** hash table usage (`hashfull`) and deepest line reached
       (`seldepth`)
-- [ ] **`searchmoves`:** analyse only chosen moves
+- [x] **`searchmoves`:** analyse only chosen moves
 - [ ] **Game review:** read a PGN and mark mistakes and blunders, with the better
       move
 - [ ] **Analysis in the browser page:** evaluation bar and best lines in
@@ -18,7 +18,7 @@ evaluation, depth and best line. These would make it more useful:
 - [x] **Multiple search threads:** deeper analysis in the same time, and a
       stronger bot
 
-Start with the first three. Normal play should not change when MultiPV is off.
+Start with the search info. Normal play should not change when MultiPV is off.
 The bench command below can confirm that, so build it first.
 
 ## Documentation

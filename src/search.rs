@@ -202,6 +202,9 @@ pub struct Searcher {
     reply: Option<Move>,
     /// Moves that may not be played in the root position, to find the best of the others.
     pub excluded: Vec<Move>,
+    /// How many of the best moves to show with a score of their own (MultiPV). One for
+    /// playing: more take time from finding the best move.
+    pub lines: usize,
     /// Print UCI `info` lines while searching.
     pub verbose: bool,
 }
@@ -238,6 +241,7 @@ impl Searcher {
             finished: None,
             reply: None,
             excluded: Vec::new(),
+            lines: 1,
             verbose: false,
         }
     }
@@ -358,27 +362,13 @@ impl Searcher {
         // Iterations in a row that kept the best move.
         let mut stable = 0;
         let max_depth = limits.depth.unwrap_or(100).clamp(1, 100);
+        // The scores of the lines after the first, at the depth before.
+        let mut other_scores = vec![0; self.lines.clamp(1, legal.len()) - 1];
 
         for depth in 1..=max_depth {
             self.root_best = None;
             self.root_depth = depth;
-            let mut window = params::window();
-            let (mut alpha, mut beta) =
-                if depth >= 5 { (score - window, score + window) } else { (-INF, INF) };
-            let value = loop {
-                let v = self.pvs(board, depth, alpha.max(-INF), beta.min(INF), 0, false);
-                if self.stopped {
-                    break v;
-                }
-                window *= 3;
-                if v <= alpha && alpha > -INF {
-                    alpha = if window > 1000 { -INF } else { v - window };
-                } else if v >= beta && beta < INF {
-                    beta = if window > 1000 { INF } else { v + window };
-                } else {
-                    break v;
-                }
-            };
+            let mut value = self.search_root(board, depth, score);
             // An interrupted iteration still counts if it settled on a move:
             // the previous best move is always searched first.
             if let Some(mv) = self.root_best {
@@ -391,10 +381,37 @@ impl Searcher {
             if self.stopped {
                 break;
             }
+            let others = self.other_lines(board, depth, best, &mut other_scores);
+            // Without the best move, a search can find a better one that the first missed.
+            // If it was stopped, only the finished lines count, and the best move stays.
+            let mut lines = vec![(best, value)];
+            lines.extend(others);
+            if !self.stopped {
+                lines.sort_by_key(|&(_, score)| -score);
+                if lines[0].0 != best {
+                    (best, value) = lines[0];
+                    stable = 0;
+                    self.reply = self.table_reply(board, best);
+                    // So that the next depth searches this move first, and still has it if
+                    // it is stopped early.
+                    self.tt.store(self.root_key(board), Entry {
+                        mv: Some(best),
+                        score: to_tt(value, 0) as i16,
+                        depth: depth.min(127) as i8,
+                        bound: Bound::Exact,
+                    });
+                }
+            }
             score = value;
             self.finished = Some((depth, best, score));
             if self.verbose {
-                self.report(board, depth, score, start.elapsed());
+                for (i, &(mv, score)) in lines.iter().enumerate() {
+                    let number = (self.lines > 1).then_some(i + 1);
+                    self.report(board, depth, number, mv, score, start.elapsed());
+                }
+            }
+            if self.stopped {
+                break;
             }
             let timed = limits.clock.is_some();
             // A fixed time for the move takes precedence over a clock, and is used in full.
@@ -416,13 +433,75 @@ impl Searcher {
         Some((best, score))
     }
 
+    /// The root position's key in the table. Without some of its moves, it is another position
+    /// there. Otherwise the best remaining move would not be searched first.
+    fn root_key(&self, board: &Position) -> u64 {
+        board.hash() ^ (self.excluded.len() as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15)
+    }
+
+    /// Searches the root position to `depth`, first in a small window around `guess`.
+    fn search_root(&mut self, board: &Position, depth: i32, guess: i32) -> i32 {
+        let mut window = params::window();
+        let (mut alpha, mut beta) =
+            if depth >= 5 { (guess - window, guess + window) } else { (-INF, INF) };
+        loop {
+            let v = self.pvs(board, depth, alpha.max(-INF), beta.min(INF), 0, false);
+            if self.stopped {
+                return v;
+            }
+            window *= 3;
+            if v <= alpha && alpha > -INF {
+                alpha = if window > 1000 { -INF } else { v - window };
+            } else if v >= beta && beta < INF {
+                beta = if window > 1000 { INF } else { v + window };
+            } else {
+                return v;
+            }
+        }
+    }
+
+    /// The best moves after `best`, one for each of `scores`: each search leaves out the
+    /// moves found before it. Updates the scores, and returns the lines it finished.
+    fn other_lines(
+        &mut self,
+        board: &Position,
+        depth: i32,
+        best: Move,
+        scores: &mut [i32],
+    ) -> Vec<(Move, i32)> {
+        let excluded = self.excluded.len();
+        let mut lines = Vec::new();
+        let mut last = best;
+        for score in scores {
+            self.excluded.push(last);
+            self.root_best = None;
+            let value = self.search_root(board, depth, *score);
+            let Some(mv) = self.root_best.filter(|_| !self.stopped) else { break };
+            *score = value;
+            lines.push((mv, value));
+            last = mv;
+        }
+        self.excluded.truncate(excluded);
+        lines
+    }
+
     /// The share of the nodes in this search that went into one move of the root position.
     fn effort(&self, mv: Move) -> f64 {
         let nodes = self.root_nodes.iter().find(|(m, _)| *m == mv).map_or(0, |(_, n)| *n);
         nodes as f64 / self.nodes.max(1) as f64
     }
 
-    fn report(&self, board: &Position, depth: i32, score: i32, elapsed: Duration) {
+    /// Prints a line that starts with `mv`, with its number if there are more.
+    fn report(
+        &self,
+        board: &Position,
+        depth: i32,
+        number: Option<usize>,
+        mv: Move,
+        score: i32,
+        elapsed: Duration,
+    ) {
+        let number = number.map_or(String::new(), |n| format!(" multipv {n}"));
         let score = if score.abs() > MATE_BOUND {
             let plies = MATE - score.abs();
             format!("mate {}", (plies + 1) / 2 * score.signum())
@@ -432,7 +511,7 @@ impl Searcher {
         let nps = (self.nodes as f64 / elapsed.as_secs_f64().max(1e-6)) as u64;
         let mut pv = String::new();
         let mut b = board.clone();
-        let mut next = self.root_best;
+        let mut next = Some(mv);
         for _ in 0..depth {
             let Some(mv) = next.filter(|&m| b.is_legal(m)) else { break };
             pv += &format!(" {mv}");
@@ -440,7 +519,7 @@ impl Searcher {
             next = self.tt.load(b.hash()).and_then(|e| e.mv);
         }
         println!(
-            "info depth {depth} score {score} nodes {} nps {nps} time {} pv{pv}",
+            "info depth {depth}{number} score {score} nodes {} nps {nps} time {} pv{pv}",
             self.nodes,
             elapsed.as_millis()
         );
@@ -545,12 +624,7 @@ impl Searcher {
         }
 
         let pv_node = beta - alpha > 1;
-        let mut key = board.hash();
-        if ply == 0 {
-            // Without some of its moves, this is another position to the table. Otherwise
-            // the best remaining move would not be searched first.
-            key ^= (self.excluded.len() as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        }
+        let key = if ply == 0 { self.root_key(board) } else { board.hash() };
         let mut tt_move = None;
         // The table is about the position with all its moves, so a search without
         // one of them neither reads its entry nor stores one.
@@ -1556,6 +1630,50 @@ mod tests {
         assert!(!found[2].1);
         s.excluded = board.legal_moves();
         assert!(s.search(&board, &[], &limits).is_none());
+    }
+
+    #[test]
+    fn shows_several_lines() {
+        let board: Position = "6k1/5ppp/8/8/8/8/8/RR4K1 w - - 0 1".parse().unwrap();
+        let mut s = Searcher::new(1, Arc::default());
+        let limits = Limits { depth: Some(6), ..Default::default() };
+        s.lines = 3;
+        let (best, score) = s.search(&board, &[], &limits).unwrap();
+        assert_eq!(score, MATE - 1);
+        assert!(s.excluded.is_empty());
+        let mut scores = [0; 40];
+        let others = s.other_lines(&board, 5, best, &mut scores);
+        // Every move once, the other mate first. No line for moves that do not exist.
+        let mut moves: Vec<String> = others.iter().map(|(mv, _)| mv.to_string()).collect();
+        assert_eq!(others[0].1, MATE - 1);
+        moves.push(best.to_string());
+        moves.sort();
+        let mut legal: Vec<String> = board.legal_moves().iter().map(|mv| mv.to_string()).collect();
+        legal.sort();
+        assert_eq!(moves, legal);
+        // More lines than moves, and no moves at all.
+        s.lines = 500;
+        assert!(s.search(&board, &[], &limits).is_some());
+        let mated: Position = "R5k1/5ppp/8/8/8/8/8/6K1 b - - 0 1".parse().unwrap();
+        assert!(s.search(&mated, &[], &limits).is_none());
+    }
+
+    #[test]
+    fn the_best_line_is_searched_first_at_the_next_depth() {
+        // At some of these depths, a later line turns out better than the first.
+        for fen in [
+            "rnbqkb1r/pp2pppp/3p1n2/8/3NP3/2N5/PPP2PPP/R1BQKB1R b KQkq - 2 5",
+            "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+        ] {
+            let board: Position = fen.parse().unwrap();
+            for depth in 1..=10 {
+                let mut s = Searcher::new(1, Arc::default());
+                s.lines = 3;
+                let limits = Limits { depth: Some(depth), ..Default::default() };
+                let (best, _) = s.search(&board, &[], &limits).unwrap();
+                assert_eq!(s.tt.load(board.hash()).unwrap().mv, Some(best), "{fen}, depth {depth}");
+            }
+        }
     }
 
     #[test]

@@ -17,11 +17,13 @@ use crate::position::Position;
 use crate::search::Searcher;
 use crate::searched_book::SearchedBook;
 use crate::time::Limits;
-use crate::types::Color;
+use crate::types::{Color, Move};
 
 const DEFAULT_HASH_MB: usize = 64;
 const DEFAULT_OVERHEAD_MS: u64 = 50;
 const MAX_THREADS: usize = 64;
+/// No position has more moves than this.
+const MAX_LINES: usize = 218;
 
 struct Engine {
     searcher: Arc<Mutex<Searcher>>,
@@ -70,6 +72,7 @@ pub fn run() {
                 println!("option name Hash type spin default {DEFAULT_HASH_MB} min 1 max 4096");
                 println!("option name Threads type spin default 1 min 1 max {MAX_THREADS}");
                 println!("option name Ponder type check default false");
+                println!("option name MultiPV type spin default 1 min 1 max {MAX_LINES}");
                 println!("option name BookFile type string default <empty>");
                 println!(
                     "option name Move Overhead type spin default {DEFAULT_OVERHEAD_MS} min 0 max 5000"
@@ -142,6 +145,12 @@ impl Engine {
                 if let Ok(n) = value.parse::<usize>() {
                     self.halt();
                     self.searcher.lock().unwrap().set_threads(n.clamp(1, MAX_THREADS));
+                }
+            }
+            "multipv" => {
+                if let Ok(n) = value.parse::<usize>() {
+                    self.halt();
+                    self.searcher.lock().unwrap().lines = n.clamp(1, MAX_LINES);
                 }
             }
             "ponder" => self.ponder = value.eq_ignore_ascii_case("true"),
@@ -218,8 +227,17 @@ impl Engine {
         };
         let infinite = words.contains(&"infinite");
 
-        // Use the book when playing, not when analysing to a fixed depth.
-        let playing = (limits.clock.is_some() || limits.movetime.is_some()) && !infinite;
+        // Leave out all moves but these, if there are any.
+        let only = words.iter().skip_while(|&&w| w != "searchmoves").skip(1);
+        let only = only.map_while(|w| w.parse().ok());
+        let only: Vec<Move> = only.filter(|&mv| self.board.is_legal(mv)).collect();
+        let mut excluded = self.board.legal_moves();
+        excluded.retain(|mv| !only.is_empty() && !only.contains(mv));
+
+        // Use the book when playing, not when analysing to a fixed depth or chosen moves.
+        let playing = (limits.clock.is_some() || limits.movetime.is_some())
+            && !infinite
+            && only.is_empty();
         let book = self.searched_book.as_ref().filter(|_| playing);
         let booked = book.and_then(|book| book.pick(&self.board, &self.game));
         let has_book = book.is_some();
@@ -237,7 +255,9 @@ impl Engine {
                         if let Some((mv, _)) = booked {
                             (Some(mv), searcher.table_reply(&board, mv))
                         } else {
+                            searcher.excluded = excluded;
                             let best = searcher.search(&board, &game, &limits);
+                            searcher.excluded.clear();
                             (best.map(|(mv, _)| mv), searcher.reply())
                         }
                     };
