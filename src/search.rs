@@ -599,7 +599,7 @@ impl Searcher {
             // Being ahead and still improving is safer, so it needs less.
             let margin =
                 if improving { params::reverse_futility_improving() } else { params::reverse_futility() };
-            if depth <= 6 && eval - margin * depth >= beta {
+            if depth <= 9 && eval - margin * depth >= beta {
                 return eval;
             }
             // Null move: if passing still beats beta, a real move will too.
