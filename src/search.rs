@@ -699,6 +699,10 @@ impl Searcher {
                 if depth <= 5 && eval + params::futility() + params::futility_depth() * depth <= alpha {
                     continue;
                 }
+                // Moves that did badly before, in other positions and after the same moves.
+                if depth <= 4 && score < -1000 * depth {
+                    continue;
+                }
             }
 
             // Moves that lose material by static exchange, at low depth.
