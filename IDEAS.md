@@ -458,6 +458,10 @@ past the horizon. These extensions are missing; test each with SPRT against
       the bot, and only when the opponent has a lower rating, with 0 or the opposite sign
       against stronger ones. On 2026-12-28, 31 of its 139 blitz games were draws, against
       opponents rated 2367 on average.
+      In 108 rated games against bots on 30 and 31 December (v4.5 in most), 69 were draws,
+      but only 9 of them against bots rated 50 or more below it, and 5 of those were
+      repetitions. 45 were against bots rated 50 or more above it, where a draw gains rating.
+      So the gain is small now, and grows as its own rating rises.
       - *Test:* playing against itself cannot show the gain. Play it against engines that
         are 100 to 300 Elo weaker, with and without the option, and check that it loses
         nothing against equal ones.
