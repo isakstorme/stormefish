@@ -608,7 +608,9 @@ impl Searcher {
                 & !(board.pieces(Piece::Pawn) | board.pieces(Piece::King));
             if null_ok && depth >= 3 && eval >= beta && !heavy.is_empty() {
                 if let Some(next) = board.null_move() {
-                    let r = (params::null_move_100() + params::null_move_depth_100() * depth) / 100;
+                    let r = (params::null_move_100() + params::null_move_depth_100() * depth) / 100
+                        // The further ahead, the surer it is.
+                        + ((eval - beta) / 200).min(3);
                     self.path.push(board.hash());
                     self.played[ply] = None;
                     let s = -self.pvs(&next, depth - 1 - r, -beta, -beta + 1, ply + 1, false);
