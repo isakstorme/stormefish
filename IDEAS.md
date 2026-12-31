@@ -345,9 +345,10 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       Every pruning rule uses the evaluation, so they all become more reliable. See
       <https://www.chessprogramming.org/Static_Evaluation_Correction_History>.
 - [ ] **Capture history:** order captures also by how well the same capture did before, and
-      not only by the pieces.
+      not only by the pieces. Quick test on 2026-12-28: -2. Try again with a new network.
 - [ ] **More from the singular search:** stop at once when several moves beat beta
-      (multi-cut), and extend by two plies when the table move is better by far.
+      (multi-cut), and extend by two plies when the table move is better by far. Lost on
+      2026-12-28 (-7 in the full test). Try again with a new network.
 - [x] **ProbCut:** stop when a shallow search of a good capture beats beta by a margin.
       +7 Elo on 2026-12-30. The margin and depths were not tuned: add them at the next tuning.
 - [ ] **Tune the search parameters**, after the neural network, since the margins

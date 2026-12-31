@@ -96,6 +96,8 @@ Largest possible gain first:
 | 2026-12-30 | Search without skipping moves that lose material by static exchange (`no-exchange-pruning`), the only such rule never tested by removing it, besides reverse futility | -30 to +5 | Bench 4.63M to 5.31M nodes. **-19 (-30 to -7)** in the quick test, 1,008 games | Dropped: the rule stays |
 | 2026-12-30 | After a reduced move does well, search it a ply deeper than normal if it beat the best score by more than 60 centipawns, and a ply less if by fewer than 8 (`lmr-deeper`) | -5 to +10 | Bench 4.63M to 4.96M nodes. **+0 (-11 to +12)** in the quick test, 1,008 games | Full test |
 | 2026-12-30 | The same (`lmr-deeper`), full test of at most 4,032 games | -4 to +5 | **+0 (-4 to +5)**, 4,032 games, undecided (LLR -2.45) | Dropped: no gain, and simpler without |
+| 2026-12-31 | No check extension (`no-check-extension`): in check, search deeper only where the search would otherwise end. Never tested before | -15 to +10 | Quick test running | |
+| 2026-12-31 | Reverse futility pruning up to depth 9 instead of 6 (`reverse-futility-9`): stop earlier in positions that are far ahead | -5 to +8 | Quick test waiting | |
 
 ## Merged without a match
 
