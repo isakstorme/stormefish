@@ -99,6 +99,8 @@ Largest possible gain first:
 | 2026-12-31 | No check extension (`no-check-extension`): in check, search deeper only where the search would otherwise end. Never tested before | -15 to +10 | Bench 4.63M to 3.21M nodes. **-14 (-25 to -3)** in the quick test, 1,008 games | Dropped: the extension stays |
 | 2026-12-31 | Reverse futility pruning up to depth 9 instead of 6 (`reverse-futility-9`): stop earlier in positions that are far ahead | -5 to +8 | Bench 4.63M to 4.49M nodes. **+10 (-2 to +21)** in the quick test, 1,008 games | Full test |
 | 2026-12-31 | The same (`reverse-futility-9`), full test of at most 4,032 games | -1 to +8 | **-2 (-6 to +3)**, 4,032 games, lost (LLR -4.00) | Dropped |
+| 2026-12-31 | History pruning (`history-pruning`): up to depth 4, skip quiet moves that did badly before, by the scores that order them | -5 to +12 | Quick test running | |
+| 2026-12-31 | Adaptive null move reduction (`null-move-adaptive`): search up to 3 plies less deep the further the evaluation is above beta. It lost 11 Elo with the evaluation of version 3; tried again with the network | -5 to +10 | Quick test waiting | |
 
 ## Merged without a match
 
