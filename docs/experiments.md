@@ -98,7 +98,7 @@ Largest possible gain first:
 | 2026-12-30 | The same (`lmr-deeper`), full test of at most 4,032 games | -4 to +5 | **+0 (-4 to +5)**, 4,032 games, undecided (LLR -2.45) | Dropped: no gain, and simpler without |
 | 2026-12-31 | No check extension (`no-check-extension`): in check, search deeper only where the search would otherwise end. Never tested before | -15 to +10 | Bench 4.63M to 3.21M nodes. **-14 (-25 to -3)** in the quick test, 1,008 games | Dropped: the extension stays |
 | 2026-12-31 | Reverse futility pruning up to depth 9 instead of 6 (`reverse-futility-9`): stop earlier in positions that are far ahead | -5 to +8 | Bench 4.63M to 4.49M nodes. **+10 (-2 to +21)** in the quick test, 1,008 games | Full test |
-| 2026-12-31 | The same (`reverse-futility-9`), full test of at most 4,032 games | -1 to +8 | Running | |
+| 2026-12-31 | The same (`reverse-futility-9`), full test of at most 4,032 games | -1 to +8 | **-2 (-6 to +3)**, 4,032 games, lost (LLR -4.00) | Dropped |
 
 ## Merged without a match
 
