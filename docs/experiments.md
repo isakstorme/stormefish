@@ -19,6 +19,14 @@ last version, or a new network wins:
 
 ## Next
 
+**Planned for 2027-01-02, the user's wish:** the same rating match as on 2027-01-01 (Cute Chess,
+2 minutes + 1 second, 576 games against the same 8 engines, about 29 computer hours), but with
+the network trained only on Stormefish's own games: v4.5 built with `own-games`. First, the
+mode `cutechess` of `.github/workflows/rating.yml` (branch `ccrl-rating`) needs a choice for
+that build. Write the forecast before it starts. It was 189 Elo weaker than the normal build on
+2026-12-30, before v4.5, so several of these opponents may be too strong for a good estimate:
+look at that first. Leave the rest of the day's hours for the attack network.
+
 Largest possible gain first:
 
 1. The network trained on Leela's games: longer training, less weight on the result, output
