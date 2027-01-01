@@ -315,10 +315,9 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       moves, a wide choice makes the games varied and costs little. Later, play only the best
       moves, and use the time for more positions instead. For example up to 5 moves at most 25
       centipawns worse in the first 5 moves, and after that up to 2, at most 10 worse. Now it
-      is 5 and 25 everywhere. A finished book can be thinned out like this without searching
-      again: do that first with the book of 3,500 positions. Then give
-      `examples/build_book.rs` both limits, so that it does not search positions after moves
-      that are no longer in the book.
+      is 5 and 25 everywhere. `examples/build_book.rs` can do it since 2027-01-01 (`early=5
+      late_moves=2 late_margin=10`). Next: `build_book thin` on the book of 3,500 positions
+      that Kaggle is making, and then continue that one with these limits.
 - [ ] **Work on the book on the server when the bot is done for the day** (the user's idea,
       2027-01-01): Lichess lets a bot play 100 games a day against bots. At about 200 positions
       an hour with 4 searches at a time, a free hour helps a little every day. It has to stop

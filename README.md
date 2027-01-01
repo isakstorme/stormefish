@@ -120,6 +120,10 @@ cargo run --release --example build_book -- search data/moves.txt data/own.book 
   ms=30000 searches=4
 ```
 
+For more variety in the first moves and only the best ones later, add for example
+`moves=5 margin=25 early=5 late_moves=2 late_margin=10`. `build_book thin` does the same to a
+finished book, without new searches.
+
 Set the UCI option `BookFile` to the full path of the book to play from it. It is off by
 default, and only used with a clock or a fixed time per move. Make a new book when the
 network changes. The top of `examples/build_book.rs` explains all settings.
