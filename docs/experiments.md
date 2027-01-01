@@ -3,7 +3,9 @@
 Every change tried on the way to `main-candidate`, also those that failed. The forecast
 is written before the match. Matches are at 5+0.05 against the branch's base, unless
 noted; Elo is with its 95% interval. SPRT asked [0, 10] up to and including continuation
-history, and [0, 5] after that, because two gains in a row landed around 6.
+history, and [0, 5] after that, because two gains in a row landed around 6. A full test
+plays at most 8,000 games (`--games 8000`) since 2027-01-01, the user's decision: with 4,032,
+even a real gain of 5 Elo often ended undecided.
 
 ## Releases
 
