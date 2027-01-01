@@ -224,12 +224,13 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
         and the engine. The small layers are computed again for every evaluation, so measure
         the speed first, with made-up weights, before a full training. Test it apart from the
         attacks. `own-games` needs the same structure, so train both (see the rule above).
-        Speed measured on 2027-01-01 with made-up weights (branch `network-layers`, command
-        `bench-layers`), on a laptop that was not quite quiet. It depends on how many groups of
+        Speed measured on 2027-01-01 with made-up weights (commit `38c3994` of
+        the branch `network-layers`, command `bench-layers`), on a laptop that was not quite quiet. It depends on how many groups of
         4 inputs are not all zero: with 16 values 7 to 9% slower at 10% of them, 17% at 30% and
-        21% at 50%; with 8 values 5%, 11% and 14%. So it is not too slow to try. Next: teach the
-        trainer this structure, and measure that share after a short training, to choose
-        between 8 and 16.
+        21% at 50%; with 8 values 5%, 11% and 14%. So it is not too slow to try. The
+        trainer and the engine know this structure now (`LAYERS=8` or `16`, same branch, not
+        merged). Next: a training of about 15 superbatches for 8, 16 and without layers, to
+        compare their errors and that share, and then a full training of the best.
       - *Fixed nodes:* also test a new network with a fixed number of nodes per move, such
         as 25,000, as Cinder does. That separates its quality from its speed.
       - *More positions first:* with the 36 million positions of the first network, 256 hidden
