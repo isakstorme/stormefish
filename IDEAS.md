@@ -208,6 +208,15 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
         attacked and not defended (29%, 19% and 11.5% with the newer code). The trainer knows
         all three (`ATTACKS`). Next: compare their errors after short trainings, and train the
         best one fully.
+      - *More layers:* now the 1024 hidden values of each side go straight to the score. Put two
+        small layers in between, such as 16 and 32 values, so that the network can combine
+        what it sees, such as an open king and an enemy queen nearby. The idea is described on
+        <https://www.chessprogramming.org/NNUE>. A wider network (1536) and newer or more
+        games did not help on 2026-12-29 and 30, so the structure may now be the limit.
+        Guess: +10 to +40 Elo, not measured. The most work of these: new code in the trainer
+        and the engine. The small layers are computed again for every evaluation, so measure
+        the speed first, with made-up weights, before a full training. Test it apart from the
+        attacks. `own-games` needs the same structure, so train both (see the rule above).
       - *Fixed nodes:* also test a new network with a fixed number of nodes per move, such
         as 25,000, as Cinder does. That separates its quality from its speed.
       - *More positions first:* with the 36 million positions of the first network, 256 hidden
