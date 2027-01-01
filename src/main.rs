@@ -6,6 +6,7 @@ use stormefish::{bench, perft, uci};
 
 const USAGE: &str = "usage: stormefish                      play over UCI
        stormefish bench [depth]        nodes and speed on fixed positions
+       stormefish bench-layers [pairs] what small layers in the network would cost
        stormefish perft <depth> [fen]  count positions, to test move generation";
 
 fn main() {
@@ -14,6 +15,8 @@ fn main() {
     let result = match args[..] {
         ["bench"] => run_bench(None),
         ["bench", depth] => run_bench(Some(depth)),
+        ["bench-layers"] => run_bench_layers("15"),
+        ["bench-layers", pairs] => run_bench_layers(pairs),
         ["perft", depth, ref fen @ ..] => run_perft(depth, &fen.join(" ")),
         ["bench" | "perft", ..] => Err(USAGE.to_string()),
         _ => {
@@ -33,6 +36,11 @@ fn parse_depth(text: &str) -> Result<u32, String> {
 
 fn run_bench(depth: Option<&str>) -> Result<(), String> {
     bench::run(depth.map_or(Ok(bench::DEFAULT_DEPTH), |text| parse_depth(text).map(|d| d as i32))?);
+    Ok(())
+}
+
+fn run_bench_layers(pairs: &str) -> Result<(), String> {
+    bench::compare_layers(pairs.parse().ok().filter(|&pairs| pairs > 0).ok_or(USAGE)?);
     Ok(())
 }
 

@@ -179,7 +179,7 @@ pub struct Searcher {
     moves: Vec<(i32, Move)>,
     /// The quiet moves searched so far, for the same nodes.
     quiets: Vec<Move>,
-    evaluator: Evaluator,
+    pub(crate) evaluator: Evaluator,
     stop: Arc<AtomicBool>,
     stopped: bool,
     nodes: u64,
