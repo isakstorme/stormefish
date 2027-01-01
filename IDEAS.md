@@ -318,6 +318,14 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       is 5 and 25 everywhere. `examples/build_book.rs` can do it since 2027-01-01 (`early=5
       late_moves=2 late_margin=10`). Next: `build_book thin` on the book of 3,500 positions
       that Kaggle is making, and then continue that one with these limits.
+- [ ] **A book without the Lichess database** (the user's wish for later, 2027-01-01): now the
+      engine alone chooses and scores Stormefish's moves, but the moves that people play decide
+      which replies the book prepares for. Instead, the engine could choose the opponent's
+      moves too: the best few, with a wider margin than for its own, such as 50 centipawns.
+      Then the book is entirely its own. It costs more searches, since the opponent's
+      positions are searched too, and it has no answer to common moves that the engine finds
+      weak. Against other bots that may matter little. Compare both: for how many moves the
+      bot stays in the book in its real games.
 - [ ] **Work on the book on the server when the bot is done for the day** (the user's idea,
       2027-01-01): Lichess lets a bot play 100 games a day against bots. At about 200 positions
       an hour with 4 searches at a time, a free hour helps a little every day. It has to stop
