@@ -106,6 +106,7 @@ Largest possible gain first:
 | 2027-01-01 | History of quiet moves also by threats (`threat-history`): separate scores by whether the other side attacks the square that the piece leaves, and the one where it goes | -3 to +12 | Bench 4.63M to 4.72M nodes. **-0 (-11 to +11)** in the quick test, 1,008 games: 140 wins and 140 losses | Full test |
 | 2027-01-01 | The same (`threat-history`), full test of at most 4,032 games | -4 to +6 | Running | |
 | 2027-01-01 | Pruning rules use the score in the table instead of the evaluation, when its bound contradicts the evaluation (`tt-eval`): razoring, reverse futility, null move and futility of quiet moves | 0 to +10 | Bench 4.63M to 4.03M nodes (`own-games`: 5.18M to 6.09M). Quick test running | |
+| 2027-01-01 | Negative extension (`negative-extension`): search the table move a ply less deep when the singular search shows that it is not special and its table score beats beta, not in PV nodes | -3 to +8 | Bench 4.63M to 3.55M nodes (`own-games`: 5.18M to 5.94M). Quick test running | |
 
 ## Merged without a match
 
