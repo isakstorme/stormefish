@@ -217,7 +217,10 @@ scripts/run_bot_matchmaking.sh
 
 The challenges it sends are set under `matchmaking:` in `lichess/config.yml`.
 Lichess allows a bot 100 games a day against other bots, so lichess-bot warns
-about this at startup.
+about this at startup. After 100 such games in the last 24 hours, Stormefish sends no
+challenges and declines those from bots, until the oldest of the games is a day old
+(`lichess/daily_limit.py`). This holds for all the scripts that run the bot, also in
+tournaments. People can always play.
 
 To play in bot tournaments as well:
 

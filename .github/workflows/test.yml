@@ -25,6 +25,7 @@ jobs:
         with: { persist-credentials: false }
       - run: rustc --version
       - run: cargo test --release --locked
+      - run: python3 scripts/test_daily_limit.py
       # The node count tells whether a change affects the search (see the README).
       - name: Bench
         run: |

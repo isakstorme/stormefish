@@ -43,11 +43,17 @@ done
 [[ ${STORMEFISH_ONLY_TOKEN:-0} == 0 ]] || exit 0
 
 cargo build --release --quiet
+cp lichess/daily_limit.py lichess-bot/lib/ # used by daily-limit.patch
 # Stormefish's additions to lichess-bot; applied once, kept across restarts.
 for patch in lichess/*.patch; do
     if ! git -C lichess-bot apply --reverse --check "../$patch" 2>/dev/null; then
-        git -C lichess-bot apply "../$patch" ||
+        if ! git -C lichess-bot apply "../$patch"; then
+            if [[ $patch == */daily-limit.patch ]]; then
+                echo "$patch does not apply to this lichess-bot; not running without the limit." >&2
+                exit 1
+            fi
             echo "Warning: $patch does not apply to this lichess-bot; running without it." >&2
+        fi
     fi
 done
 # Two copies on one account keep disconnecting each other.

@@ -9,6 +9,9 @@ allowed and every player who has signed up is a bot. Shortly before the start, t
 restarts without challenges, so that no other game is in the way, and afterwards with
 matchmaking again. Each restart lets the current game finish.
 
+Games in an arena count for the limit of 100 games against bots in 24 hours: at the limit,
+the bot does not join, or leaves the arena.
+
 Before the first run, logged in as the bot on Lichess: join the team, and give the
 token in lichess.token the permission "Create, update, and join tournaments".
 """
@@ -24,6 +27,8 @@ import urllib.parse
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "lichess"))
+from daily_limit import DailyLimit  # noqa: E402
 TOKEN_FILE = os.path.join(ROOT, "lichess.token")
 TEAMS = ["active-bot-arena"]
 PREPARE = 15 * 60  # seconds before the start: stop matchmaking
@@ -188,6 +193,10 @@ def play(bot, start, arena, token, user):
     if reason:
         say(f"Not joining: {reason}.")
         return
+    limit = DailyLimit(user)
+    if limit.wait():
+        say(f"Not joining: {limit.reason}.")
+        return
     try:
         request(path + "/join", {}, token)
     except urllib.error.HTTPError as error:
@@ -201,6 +210,10 @@ def play(bot, start, arena, token, user):
             try:
                 status = json.loads(request(f"/api/users/status?ids={user}"))[0]
                 if not status.get("playing"):
+                    if limit.wait():
+                        say(f"Leaving the arena: {limit.reason}.")
+                        request(path + "/withdraw", {}, token)
+                        return
                     # Lichess pairs players who have the arena open. A bot has not, and
                     # must ask again: one request counts for a minute.
                     request(path + "/join", {"pairMeAsap": "true"}, token)
