@@ -85,6 +85,13 @@ The bench command below can confirm that, so build it first.
       running time, and whether the terms allow long self-play runs. No secrets are
       needed: never give the workflow the Lichess token. Otherwise rent a server by
       the hour (Hetzner, AWS spot) and delete it afterwards.
+- [ ] **OpenBench:** a website where engines are tested with SPRT on volunteers' computers,
+      such as <https://chess.swehosting.se/> (18 engines on 2027-01-01, among them Stormphrax,
+      akimbo and Carp). It also runs tunings and keeps networks. Either ask to join such a
+      site, or run one for Stormefish alone. Not needed while GitHub's computers are enough.
+      First find out who may join and how much computer time members give, and what the engine
+      needs, such as a Makefile (<https://github.com/AndyGrant/OpenBench/wiki/Overview>).
+      Every test there links to the code of an engine: never open those links.
 - [ ] **Test dashboard:** a local web page (like `examples/play.rs`) that shows
       running and finished tests: for each candidate the games played, score,
       Elo with its interval, and the SPRT LLR over time against its bounds, plus
