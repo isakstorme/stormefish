@@ -391,7 +391,8 @@ stockfish`).
 ### Rating on the CCRL scale
 
 Stockfish at limited strength is an unusual opponent: it plays weak moves on purpose.
-So before a release, also play five engines with a CCRL blitz rating, on GitHub:
+So before a release, also play the eight engines in `scripts/opponents.txt`, on GitHub. Half
+of them were above Stormefish 4.5 in its last estimate, and half below:
 
 ```sh
 gh workflow run rating.yml -f version=v4    # also: -f games=200 -f time=10+0.1
@@ -399,10 +400,35 @@ gh run list --workflow rating.yml           # shows the number of the run
 scripts/cloud_test.sh --result <run>        # wait for the result and print it
 ```
 
-This plays 200 games against each engine in `scripts/opponents.txt`. The result is an
-estimate: CCRL plays longer games (2 minutes + 1 second) on other computers. The engines
-are downloaded from their authors' release pages, and each file's checksum is compared
-with the one in the list.
+This plays about 200 games against each engine with our own match tool. The engines are
+downloaded from their authors' release pages, and each file's checksum is compared with the
+one in the list.
+
+CCRL plays longer games: 2 minutes + 1 second. For a better estimate, play that with
+[Cute Chess](https://github.com/cutechess/cutechess), a program that testers use too:
+
+```sh
+gh workflow run rating.yml -f mode=cutechess -f version=v4.5 -f games=125 -f time=120+1
+```
+
+At about 6 minutes for each game, two at a time, 125 games against each engine take about 50
+computer hours, and 75 games about 31. The games are saved as PGN for 30 days. The conditions
+are as near [CCRL's](https://computerchess.org.uk/404/about.html) as is practical:
+
+| | CCRL blitz | Here |
+| --- | --- | --- |
+| Time | 2 minutes + 1 second on an Intel i7-4770K, or as much on other computers, measured with Stockfish 10 | The same numbers on GitHub's computers, whose speed varies and is not measured |
+| Threads, pondering, own books | 1 (for these ratings), off, off | The same |
+| Hash | 128 or 256 MB | 128 MB |
+| Openings | Any general book, up to 12 moves | 8 to 12 moves from `openings/lichess.txt`, each played with both colours |
+| Endgame tablebases | 4 to 6 pieces | None |
+| Opponents | Many | Eight |
+
+No game is ended early because the scores say it is won or drawn. An engine may pass its
+time by 0.1 seconds before it loses, because GitHub's computers sometimes pause. Cute Chess
+also checks for illegal moves and crashes, and the summary counts them for each engine.
+
+`-f mode=check` plays no games: it only downloads and starts every engine.
 
 ### Tactics
 
@@ -454,6 +480,7 @@ This uses every thread and makes about 3 million positions an hour on a laptop w
 | `src/main.rs` | Starts the engine, the bench or perft |
 | `openings/lichess.txt` | Starting positions for test matches |
 | `examples/build_book.rs` | Builds a book of searched positions |
+| `examples/openings_pgn.rs` | Writes the starting positions as PGN, for Cute Chess |
 | `examples/tune.rs` | Tunes the numbers in `src/params.rs` with games |
 
 ## Credits

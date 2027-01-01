@@ -68,3 +68,6 @@ dkms.conf
 # Checkout of the lichess-bot bridge
 /lichess-bot
 server.conf
+
+# Python
+__pycache__/

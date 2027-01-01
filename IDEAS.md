@@ -70,12 +70,14 @@ The bench command below can confirm that, so build it first.
 - [ ] **Better opponents for the rating**, before v4.5: 8 to 10 engines from about 3500 to 3750
       on the CCRL blitz list, as many above Stormefish as below. With weaker opponents the
       estimate comes out too high. The user wants to know the real strength soon, but has not
-      yet said to start (2026-12-29).
+      yet said to start (2026-12-29). Ready with 8 engines from 3525 to 3747, but no games
+      were played yet (2027-01-01).
 - [ ] **Gauntlet in Cute Chess:** measure Stormefish against many other engines, in a
       program that testers use too. The user wants this soon, but not yet (2026-12-28). It
       also checks for illegal moves, crashes and losses on time with 40 moves per period,
       as in CCRL's 40/15 list (hash 256 or 512 MB, no pondering, no own book). Fastchess
-      is an alternative. Only run the programs: do not read their code.
+      is an alternative. Only run the programs: do not read their code. `rating.yml` can now
+      do it at 120+1 (`mode=cutechess`), but waits for the user's permission to play.
 - [x] **Checks on GitHub** (`.github/workflows/test.yml`): run the tests and bench on every pull request
 - [x] **Matches on GitHub Actions** (`scripts/cloud_test.sh`): long matches slow down the computer. GitHub's
       standard runners are free for public repositories, so a workflow started by

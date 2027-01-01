@@ -1,18 +1,29 @@
 # Plays Stormefish against the engines in scripts/opponents.txt on GitHub's computers,
 # and estimates its rating on the CCRL blitz scale. For releases; see the README.
 #
-# A pull request that changes these files plays a few fast games, to check that
-# everything still works. Its rating means nothing.
+# Games start only by hand. The modes:
+#   match      our own match tool: short games, as after every release
+#   cutechess  Cute Chess, with conditions close to CCRL's: use time 120+1
+#   check      no games: tests the scripts, downloads every engine and starts it
+# A pull request that changes these files runs the check.
 name: Rating
-run-name: ${{ inputs.version && format('Rating of {0}', inputs.version) || 'Check of the rating workflow' }}
+run-name: ${{ (inputs.mode || 'check') == 'check' && 'Check of the rating workflow, no games' || format('Rating of {0}, {1}', inputs.version, inputs.mode) }}
 on:
   workflow_dispatch:
     inputs:
       version: { description: 'Branch, tag or commit to rate', required: true, default: main }
-      games: { description: 'Games against each opponent, up to 1000', required: true, default: '200' }
+      games: { description: 'Games against each opponent, up to 1000, or 200 with cutechess', required: true, default: '200' }
       time: { description: Clock in seconds, required: true, default: 10+0.1 }
+      mode: { description: 'match, cutechess, or check (no games)', type: choice, options: [match, cutechess, check], default: match }
   pull_request:
-    paths: [.github/workflows/rating.yml, scripts/opponents.txt, scripts/get_opponent.sh, scripts/rating.py]
+    paths:
+      - .github/workflows/rating.yml
+      - scripts/opponents.txt
+      - scripts/get_opponent.sh
+      - scripts/check_engine.sh
+      - scripts/rating.py
+      - scripts/test_rating.py
+      - examples/openings_pgn.rs
 
 permissions:
   contents: read
@@ -23,75 +34,171 @@ concurrency:
 env:
   # The second values are for a pull request.
   VERSION: ${{ inputs.version || github.sha }}
-  GAMES: ${{ inputs.games || '10' }}
-  TIME: ${{ inputs.time || '1+0.05' }}
-  # Jobs for each opponent. GitHub runs at most 20 jobs at a time: leave room for tests.
-  PARTS: ${{ inputs.version && '3' || '1' }}
+  GAMES: ${{ inputs.games || '200' }}
+  TIME: ${{ inputs.time || '120+1' }}
+  MODE: ${{ inputs.mode || 'check' }}
+  # Jobs for each opponent.
+  PARTS: 3
+  CUTECHESS: Cute_Chess-1.5.1-x86_64.AppImage
+  CUTECHESS_URL: https://github.com/cutechess/cutechess/releases/download/v1.5.1
+  CUTECHESS_SHA256: d9448693e45bd57f1aeb32c46e94466894cd7cc5b6937effd285a02e871387b5
 
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     outputs:
       opponents: ${{ steps.plan.outputs.opponents }}
       parts: ${{ steps.plan.outputs.parts }}
+      games: ${{ steps.plan.outputs.games }}
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0, persist-credentials: false }
+      - name: Plan the games
+        id: plan
+        run: |
+          max=1000
+          # 200 games at 120+1 are about 3.5 hours for each job, which may run for 6.
+          [[ $MODE != cutechess ]] || max=200
+          [[ $GAMES =~ ^[1-9][0-9]*$ ]] && (( GAMES <= max )) || { echo "games must be 1 to $max"; exit 1; }
+          {
+              echo "opponents=$(grep -v '^#' scripts/opponents.txt | cut -d' ' -f1 | jq -Rnc '[inputs]')"
+              echo "parts=$(jq -nc --argjson n "$PARTS" '[range(1; $n + 1)]')"
+              # In each part, an even number: every opening is played with both colours.
+              echo "games=$(( (GAMES + 2 * PARTS - 1) / (2 * PARTS) * 2 ))"
+          } | tee -a "$GITHUB_OUTPUT"
       - name: Build the engine and the match tool
         run: |
-          [[ $GAMES =~ ^[0-9]+$ ]] && (( GAMES > 0 && GAMES <= 1000 )) || { echo "games must be 1 to 1000"; exit 1; }
           mkdir out
           commit=$(git rev-parse --verify --quiet "origin/$VERSION^{commit}" || git rev-parse --verify "$VERSION^{commit}")
           git worktree add --quiet --detach ../engine "$commit"
           cargo build --release --quiet --bin stormefish --manifest-path ../engine/Cargo.toml
-          cargo build --release --quiet --example match
+          cargo build --release --quiet --example match --example openings_pgn
           cp ../engine/target/release/stormefish target/release/examples/match openings/lichess.txt out/
-          cp scripts/opponents.txt scripts/get_opponent.sh scripts/rating.py out/
+          cp scripts/{opponents.txt,get_opponent.sh,check_engine.sh,rating.py} out/
+          target/release/examples/openings_pgn < openings/lichess.txt > out/openings.pgn
+          echo "Stormefish-$VERSION-${commit:0:7}" > out/name.txt
           {
               echo "Stormefish $VERSION (${commit:0:7})"
-              echo "$TIME (seconds + seconds per move), 1 thread, on GitHub:"
+              if [[ $MODE == cutechess ]]; then
+                  echo "$TIME (seconds + seconds per move), 1 thread, hash 128 MB, with Cute Chess on GitHub,"
+                  echo "without adjudication, pondering, books or tablebases:"
+              else
+                  echo "$TIME (seconds + seconds per move), 1 thread, on GitHub:"
+              fi
               echo
           } | tee out/header.txt
-      - name: Plan the games
-        id: plan
+      - name: Get Cute Chess
+        if: env.MODE != 'match'
         run: |
-          echo "opponents=$(grep -v '^#' scripts/opponents.txt | cut -d' ' -f1 | jq -Rnc '[inputs]')" >> "$GITHUB_OUTPUT"
-          echo "parts=$(jq -nc --argjson n "$PARTS" '[range(1; $n + 1)]')" >> "$GITHUB_OUTPUT"
+          curl -sSfL --retry 3 -o "out/$CUTECHESS" "$CUTECHESS_URL/$CUTECHESS"
+          sha256sum --check <<<"$CUTECHESS_SHA256  out/$CUTECHESS"
+          chmod +x "out/$CUTECHESS"
+          "out/$CUTECHESS" --appimage-extract > /dev/null
+          squashfs-root/usr/bin/cutechess-cli -version
       - uses: actions/upload-artifact@v7
         with: { name: engines, path: out/, retention-days: 7 }
 
+  check:
+    needs: build
+    if: (inputs.mode || 'check') == 'check'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v8
+        with: { name: engines, path: engines }
+      - name: Test the rating script
+        run: python3 scripts/test_rating.py
+      - name: Start every engine
+        run: |
+          chmod +x engines/stormefish
+          scripts/check_engine.sh engines/stormefish
+          failed=
+          for name in $(grep -v '^#' scripts/opponents.txt | cut -d' ' -f1); do
+              echo "::group::$name"
+              if scripts/get_opponent.sh "$name" opponent && scripts/check_engine.sh ./opponent; then
+                  echo "- $name: starts" >> "$GITHUB_STEP_SUMMARY"
+              else
+                  echo "- $name: **failed**" >> "$GITHUB_STEP_SUMMARY"
+                  failed+=" $name"
+              fi
+              rm -f opponent
+              echo "::endgroup::"
+          done
+          [[ -z $failed ]] || { echo "Failed:$failed"; exit 1; }
+      - name: Look at the openings
+        run: |
+          head -n 12 engines/openings.pgn
+          [[ $(grep -c '^\[Event ' engines/openings.pgn) == $(grep -vc '^#' openings/lichess.txt) ]]
+      - run: cargo test --release --locked
+      - run: cargo run --release --locked --quiet --bin stormefish -- bench
+
   play:
     needs: build
+    if: inputs.mode == 'match' || inputs.mode == 'cutechess'
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 355
     strategy:
+      # The other results are still useful when one job fails.
+      fail-fast: false
+      # GitHub runs at most 20 jobs at a time: leave room for tests.
+      max-parallel: 18
       matrix:
         opponent: ${{ fromJSON(needs.build.outputs.opponents) }}
         part: ${{ fromJSON(needs.build.outputs.parts) }}
     env:
       OPPONENT: ${{ matrix.opponent }}
       RESULT: ${{ matrix.opponent }}.${{ matrix.part }}
+      GAMES: ${{ needs.build.outputs.games }}
+      JOB: ${{ strategy.job-index }}
     steps:
       - uses: actions/download-artifact@v8
         with: { name: engines }
-      - name: Play
+      - name: Prepare
         run: |
           chmod +x match stormefish
           bash get_opponent.sh "$OPPONENT" opponent
+          lscpu | grep 'Model name'
           # Half the threads, so that games do not share a processor core.
-          threads=$(( $(nproc) / 2 > 0 ? $(nproc) / 2 : 1 ))
+          echo "THREADS=$(( $(nproc) / 2 > 0 ? $(nproc) / 2 : 1 ))" >> "$GITHUB_ENV"
+      - name: Play with our match tool
+        if: env.MODE == 'match'
+        run: |
           # Versions up to 4.2 have a book of their own; later ones ignore this option.
           ./match './stormefish;OwnBook=false;Hash=64' './opponent;Hash=64' \
-              "$(( (GAMES + PARTS - 1) / PARTS ))" "$TIME" "$threads" --openings lichess.txt --save "$RESULT.txt"
+              "$GAMES" "$TIME" "$THREADS" --openings lichess.txt --save "$RESULT.txt"
+      - name: Play with Cute Chess
+        if: env.MODE == 'cutechess'
+        run: |
+          set -o pipefail
+          chmod +x "$CUTECHESS"
+          "./$CUTECHESS" --appimage-extract > /dev/null
+          # Each job has its own part of the openings, in the order of the file, so no
+          # opening is used for more than one pair of games.
+          start=$(( JOB * GAMES / 2 + 1 ))
+          echo "Openings $start to $(( start + GAMES / 2 - 1 ))" | tee "$RESULT.log"
+          # Stop before GitHub does, so that the finished games are saved.
+          timeout --signal=INT --kill-after=60 340m squashfs-root/usr/bin/cutechess-cli \
+              -engine name="$(cat name.txt)" cmd=./stormefish \
+              -engine name="$OPPONENT" cmd=./opponent \
+              -each proto=uci tc="$TIME" timemargin=100 option.Hash=128 option.Threads=1 \
+              -games 2 -rounds $(( GAMES / 2 )) -repeat -recover -concurrency "$THREADS" \
+              -openings file=openings.pgn format=pgn order=sequential start="$start" \
+              -event "Rating of Stormefish" -site "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+              -pgnout "$RESULT.pgn" fi 2>&1 | tee -a "$RESULT.log"
       - uses: actions/upload-artifact@v7
+        if: always()
         with:
           name: result-${{ env.RESULT }}
-          path: ${{ env.RESULT }}.txt
+          path: ${{ env.RESULT }}.*
           retention-days: 30
 
   total:
-    needs: play
+    needs: [build, play]
+    # Also when some of the games failed: the summary says which are missing.
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.play.result != 'skipped' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -101,7 +208,7 @@ jobs:
         with: { pattern: result-*, path: results, merge-multiple: true }
       - name: Compute the rating
         run: |
-          python3 rating.py results > rating.txt
+          python3 rating.py results "$PARTS" "${{ needs.build.outputs.games }}" > rating.txt
           cat header.txt rating.txt | tee summary.txt >> "$GITHUB_STEP_SUMMARY"
           cat summary.txt
       - uses: actions/upload-artifact@v7
