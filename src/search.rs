@@ -75,6 +75,22 @@ impl Continuation {
     }
 }
 
+/// How well quiet moves did, by [side to move][threat][from][to]. The threat tells whether the
+/// other side attacks the square that the piece leaves, and the one where it goes: moving an
+/// attacked piece away is another kind of move than moving a safe one. The idea is described on
+/// <https://www.chessprogramming.org/History_Heuristic>.
+type History = [[[[i16; 64]; 64]; 4]; 2];
+
+/// The index of the threat in `History`, from the squares that the other side attacks.
+fn threat(attacked: BitBoard, mv: Move) -> usize {
+    2 * attacked.has(mv.from) as usize + attacked.has(mv.to) as usize
+}
+
+/// The squares that the side not to move attacks.
+fn attacked_squares(board: &Position) -> BitBoard {
+    board.attacked_by(!board.side_to_move(), board.occupied())
+}
+
 /// Correction history: how far the result of the search was from the static evaluation,
 /// on average. The network makes similar mistakes in positions with the same pawns, and in
 /// positions where White or Black has the same other pieces. So there are three tables,
@@ -157,7 +173,7 @@ pub struct Searcher {
     helpers: Vec<Searcher>,
     /// Tells the helpers to stop when this searcher is done.
     helper_stop: Arc<AtomicBool>,
-    history: [[[i32; 64]; 64]; 2],
+    history: Box<History>,
     /// Scores after the opponent's last move, and after our own move before it.
     continuation: [Continuation; 2],
     corrections: Corrections,
@@ -215,7 +231,7 @@ impl Searcher {
             tt: Arc::new(Table::new(hash_mb)),
             helpers: Vec::new(),
             helper_stop: Arc::default(),
-            history: [[[0; 64]; 64]; 2],
+            history: Box::new([[[[0; 64]; 64]; 4]; 2]),
             continuation: [Continuation::new(), Continuation::new()],
             corrections: Corrections::new(),
             played: [None; MAX_PLY + 1],
@@ -273,7 +289,7 @@ impl Searcher {
     }
 
     fn clear_history(&mut self) {
-        self.history = [[[0; 64]; 64]; 2];
+        *self.history = [[[[0; 64]; 64]; 4]; 2];
         for h in self.continuation.iter_mut().flat_map(Continuation::values) {
             *h = 0;
         }
@@ -346,7 +362,7 @@ impl Searcher {
         self.moves.clear();
         self.quiets.clear();
         self.killers = [[None; 2]; MAX_PLY + 1];
-        for h in self.history.iter_mut().flatten().flatten() {
+        for h in self.history.iter_mut().flatten().flatten().flatten() {
             *h /= 4;
         }
         for table in &mut self.continuation {
@@ -1020,9 +1036,10 @@ impl Searcher {
         let bonus = (depth * depth * params::history()).min(params::history_limit());
         let us = board.side_to_move();
         let earlier = self.earlier(ply);
+        let attacked = attacked_squares(board);
         let mut update = |m: Move, delta: i32| {
-            let h = &mut self.history[us as usize][m.from.index()][m.to.index()];
-            *h = adjusted(*h, delta);
+            let h = &mut self.history[us as usize][threat(attacked, m)][m.from.index()][m.to.index()];
+            *h = adjusted(*h as i32, delta) as i16;
             let piece = board.piece_on(m.from).unwrap();
             for (table, earlier) in self.continuation.iter_mut().zip(earlier) {
                 table.update(us, earlier, (piece, m.to), delta);
@@ -1051,6 +1068,8 @@ impl Searcher {
         let us = board.side_to_move();
         let [last, own] = self.earlier(ply);
         let after = [self.continuation[0].after(us, last), self.continuation[1].after(us, own)];
+        // Found only for the first quiet move: the quiescence search usually has none.
+        let mut attacked = None;
         for (score, mv) in moves {
             let mv = *mv;
             *score = if Some(mv) == tt_move {
@@ -1066,7 +1085,8 @@ impl Searcher {
                 80_000
             } else {
                 let piece = board.piece_on(mv.from).unwrap();
-                self.history[us as usize][mv.from.index()][mv.to.index()]
+                let attacked = *attacked.get_or_insert_with(|| attacked_squares(board));
+                self.history[us as usize][threat(attacked, mv)][mv.from.index()][mv.to.index()] as i32
                     + after
                         .iter()
                         .flatten()
@@ -1345,6 +1365,27 @@ mod tests {
 
         s.new_game();
         assert_eq!(score(&s, good), 0);
+    }
+
+    #[test]
+    fn history_depends_on_threats() {
+        let mut s = Searcher::new(1, Arc::default());
+        // The same knight move: safe, to a square that a pawn attacks, and away from a pawn.
+        let [safe, to_attacked, from_attacked] =
+            ["4k3/8/8/8/4N3/8/8/4K3", "4k3/8/5p2/8/4N3/8/8/4K3", "4k3/8/8/3p4/4N3/8/8/4K3"]
+                .map(|fen| format!("{fen} w - - 0 1").parse::<Position>().unwrap());
+        let mv: Move = "e4g5".parse().unwrap();
+        let score = |s: &Searcher, board| {
+            let mut moves = [(0, mv)];
+            s.score_moves(board, &mut moves, None, 0);
+            moves[0].0
+        };
+        let threats = [&safe, &to_attacked, &from_attacked].map(|b| threat(attacked_squares(b), mv));
+        assert_eq!(threats, [0, 1, 2]);
+        s.reward(&to_attacked, mv, &[], 5, 0);
+        s.killers = [[None; 2]; MAX_PLY + 1];
+        assert!(score(&s, &to_attacked) > 0);
+        assert_eq!((score(&s, &safe), score(&s, &from_attacked)), (0, 0));
     }
 
     #[test]
