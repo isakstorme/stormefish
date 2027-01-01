@@ -1,0 +1,66 @@
+# Builds the programs that people can download, for Windows and Linux on Intel and AMD, and
+# tests each one. It does not publish anything: the files are in the run's artifacts, and the
+# user adds them to a release.
+name: Programs
+on:
+  push:
+    branches: ['release-*', windows]
+    tags: ['v*']
+  pull_request:
+    paths: [.github/workflows/programs.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows, runner: windows-2022, target: x86_64-pc-windows-msvc, suffix: .exe }
+          # Without the system's libraries, so that it runs on every Linux.
+          - { name: linux, runner: ubuntu-24.04, target: x86_64-unknown-linux-musl, suffix: '' }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    defaults:
+      run: { shell: bash }
+    env:
+      TARGET: ${{ matrix.target }}
+      # So that Windows needs no extra installation from Microsoft. Linux does this anyway.
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - run: rustup target add "$TARGET" && rustc --version
+      - run: cargo test --release --locked --target "$TARGET"
+      - name: Build
+        run: |
+          cargo build --release --locked --bin stormefish --target "$TARGET"
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          file=stormefish-$version-${{ matrix.name }}-x86-64${{ matrix.suffix }}
+          mkdir programs
+          cp "target/$TARGET/release/stormefish${{ matrix.suffix }}" "programs/$file"
+          echo "FILE=programs/$file" >> "$GITHUB_ENV"
+      - name: Try the program
+        run: |
+          set -o pipefail
+          "$FILE" bench | tee bench.txt
+          # Lines may end as on Windows or as on Linux.
+          printf 'uci\r\nisready\r\nposition startpos moves e2e4\r\ngo movetime 500\r\n' > commands.txt
+          { cat commands.txt; sleep 3; echo quit; } | "$FILE" | tr -d '\r' | tee answer.txt | tail -n 4
+          grep -q '^uciok$' answer.txt && grep -q '^readyok$' answer.txt && grep -Eq '^bestmove [a-h][1-8]' answer.txt
+          {
+              echo "### $FILE"; echo '```'; cat bench.txt; ls -l programs
+              (cd programs && sha256sum *); echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Which libraries does it need?
+        if: matrix.name == 'windows'
+        run: |
+          dumpbin=$(ls -d "/c/Program Files/Microsoft Visual Studio/2022/"*/VC/Tools/MSVC/*/bin/Hostx64/x64/dumpbin.exe | tail -n 1)
+          MSYS2_ARG_CONV_EXCL='*' "$dumpbin" /dependents "$(cygpath -w "$FILE")" | tee libraries.txt
+          ! grep -i 'vcruntime\|msvcp' libraries.txt
+      - uses: actions/upload-artifact@v7
+        with: { name: 'program-${{ matrix.name }}', path: programs/ }
