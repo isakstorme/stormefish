@@ -1,12 +1,16 @@
 # Opponents for the rating on the CCRL scale (see scripts/rating.py). Ratings are from
-# the CCRL blitz list of 2026-12-28, https://computerchess.org.uk/404/, for exactly
-# these versions. The programs come from their authors' release pages. We only play
-# against them; do not read their source code.
+# the CCRL blitz list computed on 2026-12-25, https://computerchess.org.uk/404/, for
+# exactly these versions with one processor. The programs come from their authors' release
+# pages, in the build for AVX2, which the computer that CCRL's times are defined by also
+# has. We only play against them; do not read their source code.
 #
-# name, CCRL blitz rating, SHA-256 of the download, address, and the program's path if
-# the download is a zip file
-avalanche-2.1.0 3391 f34ac94f6b5259a74dbaac7a25aa0f8284aa66e7531ef7c7fadeb5d1d62a75c3 https://github.com/SnowballSH/Avalanche/releases/download/v2.1.0/Avalanche-2.1.0-x86_64-linux-v3
-carp-3.0.1 3525 5060bda0458dd63ebdd38ee12eb411a37c2863c4193876982be2ce07cd6b0038 https://github.com/dede1751/carp/releases/download/v3.0.1/carp-v3.0.1-linux-x86_64-V3
-sirius-9.0 3528 59fd22d52cff746f96b4ce16c50f593165c6189507a13bcb15a06acf7c119e40 https://github.com/mcthouacbb/Sirius/releases/download/v9.0/sirius-9.0-linux-x86-64-v3
-akimbo-1.0.0 3569 879c769035d948068512eb9de02c0f356727b6045e10b95ac813497ebd8d7eee https://github.com/jw1912/akimbo/releases/download/v1.0.0/akimbo-1.0.0-avx2
-blackmarlin-9.0 3590 980bd51860fc1cc61fd2216d5ca25fbcef1b5488bde1bce379d022b38b750642 https://github.com/jnlt3/blackmarlin/releases/download/9.0/blackmarlin-linux-x86-64-v3
+# name, CCRL blitz rating, its 95% margin, SHA-256 of the download, address, and the
+# program's path if the download is a zip or tar.gz file
+stormphrax-8.0.0 3747 10 01aa7cfa6135a5ddd24ad80a85945b0b1c310d7f1f3fb41e3bea4951f38ef8f7 https://github.com/Ciekce/Stormphrax/releases/download/v8.0.0/stormphrax-8.0.0-avx2-bmi2
+pzchessbot-8.0 3733 13 5fbb9d62557bdcfcf64b4ee855bb5c12d2da625645a60d64140a39f301a5a508 https://github.com/kevlu8/PZChessBot/releases/download/v8.0/pzchessbot-linux-avx2-pext
+renegade-1.3.0 3695 11 febb661304af94e6f2bff79cb962c4f239613a6bf4a70df98505714e3bdc3a57 https://github.com/pkrisz99/Renegade/releases/download/v1.3.0/Renegade_1.3.0_linux_x86-64-bmi2
+icarus-1.0 3674 11 d31fb6838fd0d068e4ce5e7bf1a6b27f0e146166b09ed56c30196158963c766e https://github.com/Sp00ph/icarus/releases/download/v1.0/icarus-linux-avx2
+superpawn-1.9.2 3595 13 3ea06d16ca138d183167ca4dcbc9609739c00ea3b39a78a4dc43feb13a9619d0 https://github.com/johnwbyrd/superpawn/releases/download/v1.9.2/superpawn-linux-x86-64-avx2.tar.gz superpawn-1.9.2-linux-x86-64-avx2/superpawn
+blackmarlin-9.0 3590 9 980bd51860fc1cc61fd2216d5ca25fbcef1b5488bde1bce379d022b38b750642 https://github.com/jnlt3/blackmarlin/releases/download/9.0/blackmarlin-linux-x86-64-v3
+akimbo-1.0.0 3569 9 879c769035d948068512eb9de02c0f356727b6045e10b95ac813497ebd8d7eee https://github.com/jw1912/akimbo/releases/download/v1.0.0/akimbo-1.0.0-avx2
+carp-3.0.1 3525 8 5060bda0458dd63ebdd38ee12eb411a37c2863c4193876982be2ce07cd6b0038 https://github.com/dede1751/carp/releases/download/v3.0.1/carp-v3.0.1-linux-x86_64-V3

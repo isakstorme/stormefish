@@ -27,6 +27,10 @@ name = "openings"
 test = true
 
 [[example]]
+name = "openings_pgn"
+test = true
+
+[[example]]
 name = "selfplay"
 test = true
 

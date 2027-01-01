@@ -6,12 +6,14 @@ set -euo pipefail
 name=$1 program=$2
 list=$(dirname "$0")/opponents.txt
 line=$(grep "^$name " "$list") || { echo "$name is not in $list" >&2; exit 2; }
-read -r _ _ sum url path <<<"$line"
+read -r _ _ _ sum url path <<<"$line"
 download=$(mktemp)
 trap 'rm -f "$download"' EXIT
 curl -sSfL --retry 3 -o "$download" "$url"
 sha256sum --check --quiet <<<"$sum  $download"
-if [[ -n $path ]]; then
+if [[ $url == *.tar.gz ]]; then
+    tar -xzOf "$download" "$path" > "$program"
+elif [[ -n $path ]]; then
     unzip -p "$download" "$path" > "$program"
 else
     cp "$download" "$program"

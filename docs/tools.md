@@ -75,6 +75,10 @@ first 8 to 12 moves of each side in games between players rated 2200 or more,
 without bullet and without duplicates, kept when Stockfish scores them within half a
 pawn of equal.
 
+### `examples/openings_pgn.rs`: openings for Cute Chess
+
+Writes the openings of `openings/lichess.txt` as a PGN file, which Cute Chess can read.
+
 ### `examples/selfplay.rs`: training data
 
 Stormefish plays fast games against itself, to train a neural network on. Each game
@@ -148,10 +152,16 @@ Runs `cargo test` and the bench for every pull request, and for every push to `m
 ### `.github/workflows/rating.yml`: rating on the CCRL scale
 
 Builds one version and plays it against the engines in `scripts/opponents.txt`, in three
-jobs for each. `scripts/get_opponent.sh` downloads an engine and stops if its checksum is
-wrong. `scripts/rating.py` finds the rating at which the expected score against all
-opponents equals the real one, with a 95% interval for the luck in the games. A pull
-request that changes these files plays 10 fast games against each engine.
+jobs for each, with our match tool or with Cute Chess (`mode=cutechess`). Cute Chess is the
+official release, checked by its checksum. `scripts/get_opponent.sh` downloads an engine and
+stops if its checksum is wrong. `scripts/rating.py` finds the rating at which the expected
+score against all opponents equals the real one, with a 95% interval for the luck in the
+games and one that also counts the margins of the opponents' ratings. It reads the PGN files
+of Cute Chess too, and counts losses on time, illegal moves and crashes. If a job fails, the
+others go on, and the summary says which games are missing.
+
+Games start only by hand. A pull request that changes these files plays none: it tests the
+scripts, and downloads and starts every engine (`scripts/check_engine.sh`).
 
 ### `scripts/setup.sh`
 
@@ -235,6 +245,8 @@ bottom of each file:
 | `examples/build_book.rs` | The most likely positions come first and are searched once, continuing after a stop, one builder for each file, and which moves are saved with which scores |
 | `examples/match.rs` | Reading time controls, openings and the expected reply, and adding up the parts of a match |
 | `examples/openings.rs` | Reading moves from a PGN |
+| `examples/openings_pgn.rs` | Writing every opening as PGN and reading it back |
+| `scripts/test_rating.py` | The rating, and reading games from Cute Chess. Only runs in the check of `rating.yml` |
 | `examples/selfplay.rs` | A game can be repeated exactly, and a saved position is read back unchanged |
 
 The `tests/` folder holds tests that use the whole program:
@@ -252,8 +264,8 @@ The `tests/` folder holds tests that use the whole program:
 
 The trainer has its own tests: run `cargo test --release` in `training/trainer/`.
 
-When a pull request changes the match or rating workflow, GitHub also plays a few fast
-games, to check that the workflow still works.
+When a pull request changes the match workflow, GitHub also plays a few fast games, to
+check that it still works. For the rating workflow it only starts the engines.
 
 ### Is it stronger?
 
@@ -263,6 +275,6 @@ This takes minutes to hours, and the result is a statistic:
 | --- | --- | --- |
 | `scripts/cloud_test.sh` | Another version, normally `main` | GitHub |
 | `scripts/test_change.sh` | The same | This computer |
-| `.github/workflows/rating.yml` | Five engines with a CCRL rating | GitHub |
+| `.github/workflows/rating.yml` | Eight engines with a CCRL rating | GitHub |
 | `scripts/gauntlet.sh` | Stockfish at limited strength | This computer |
 | `examples/puzzles.rs` | None: counts solved puzzles, only a side check | This computer |
