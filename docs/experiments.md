@@ -105,6 +105,7 @@ Largest possible gain first:
 | 2027-01-01 | A more varied opening book for the bot, since it nearly always played the same openings (the user's wish): 1,500 positions, at most 5 moves up to 25 centipawns worse than the best (before: 800, 3 and 10), searched by v4.5 | -5 to +5 | 3,217 moves. Checked again by v4.5; 10 moves about half a pawn or more too weak were taken out | No match: only the bot uses it |
 | 2027-01-01 | History of quiet moves also by threats (`threat-history`): separate scores by whether the other side attacks the square that the piece leaves, and the one where it goes | -3 to +12 | Bench 4.63M to 4.72M nodes. **-0 (-11 to +11)** in the quick test, 1,008 games: 140 wins and 140 losses | Full test |
 | 2027-01-01 | The same (`threat-history`), full test of at most 4,032 games | -4 to +6 | Running | |
+| 2027-01-01 | Pruning rules use the score in the table instead of the evaluation, when its bound contradicts the evaluation (`tt-eval`): razoring, reverse futility, null move and futility of quiet moves | 0 to +10 | Bench 4.63M to 4.03M nodes (`own-games`: 5.18M to 6.09M). Quick test running | |
 
 ## Merged without a match
 
