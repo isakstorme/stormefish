@@ -659,11 +659,21 @@ impl Searcher {
             self.evals[ply] = Some(eval);
         }
         let improving = is_improving(&self.evals, ply);
+        // For pruning, a search that contradicts the evaluation knows better, even a
+        // shallow one (an idea described by the author of Facón on TalkChess, October 2026).
+        // What is learned and compared with other plies stays the evaluation.
+        let estimate = match entry {
+            Some(entry) if !in_check => {
+                let s = from_tt(entry.score as i32, ply);
+                if corrects(s, entry.bound, eval) { s } else { eval }
+            }
+            _ => eval,
+        };
         // These judge the position as a whole, so they say nothing about the other
         // moves when one is excluded.
         if !pv_node && !in_check && beta.abs() < MATE_BOUND && excluded.is_none() {
             // Razoring: so far behind that only captures could help.
-            if depth <= 2 && eval + params::razoring() * depth <= alpha {
+            if depth <= 2 && estimate + params::razoring() * depth <= alpha {
                 let q = self.quiesce(board, alpha, alpha + 1, ply);
                 if q <= alpha {
                     return q;
@@ -673,14 +683,14 @@ impl Searcher {
             // Being ahead and still improving is safer, so it needs less.
             let margin =
                 if improving { params::reverse_futility_improving() } else { params::reverse_futility() };
-            if depth <= 6 && eval - margin * depth >= beta {
-                return eval;
+            if depth <= 6 && estimate - margin * depth >= beta {
+                return estimate;
             }
             // Null move: if passing still beats beta, a real move will too.
             // Skipped in pawn endings, where zugzwang is common.
             let heavy = board.colors(us)
                 & !(board.pieces(Piece::Pawn) | board.pieces(Piece::King));
-            if null_ok && depth >= 3 && eval >= beta && !heavy.is_empty() {
+            if null_ok && depth >= 3 && estimate >= beta && !heavy.is_empty() {
                 if let Some(next) = board.null_move() {
                     let r = (params::null_move_100() + params::null_move_depth_100() * depth) / 100;
                     self.path.push(board.hash());
@@ -770,7 +780,7 @@ impl Searcher {
                 if depth <= 4 && (self.quiets.len() - first_quiet) as i32 > limit {
                     continue;
                 }
-                if depth <= 5 && eval + params::futility() + params::futility_depth() * depth <= alpha {
+                if depth <= 5 && estimate + params::futility() + params::futility_depth() * depth <= alpha {
                     continue;
                 }
             }
@@ -1542,6 +1552,40 @@ mod tests {
                 assert_ne!(want.0[table][side][i], filled);
                 assert_eq!(s.corrections.0[table][side][i], want.0[table][side][i]);
             }
+        }
+    }
+
+    #[test]
+    fn table_scores_replace_the_evaluation_for_pruning() {
+        let board: Position = "4k3/pppp4/8/8/8/8/PPPP4/4K3 w - - 0 1".parse().unwrap();
+        // The entry is too shallow to end the search on its own. Returns the evaluation, the
+        // result with beta at a distance from it, and whether that took only one node.
+        let search = |bound, score: fn(i32) -> i32, distance: i32| {
+            let mut s = at_depth(3);
+            let raw = s.evaluator.evaluate(&board, 1);
+            s.tt.store(board.hash(), Entry { mv: None, score: score(raw) as i16, depth: 1, bound });
+            let beta = raw + distance;
+            let result = s.pvs(&board, 3, beta - 1, beta, 1, true);
+            assert_eq!(s.evals[1], Some(raw));
+            (raw, result, s.nodes == 1)
+        };
+        // Far above beta by the table, though not by the evaluation: reverse futility.
+        for bound in [Bound::Exact, Bound::Lower] {
+            let (raw, result, pruned) = search(bound, |raw| raw + 600, 300);
+            assert!(pruned && result == raw + 600);
+        }
+        // Far above beta by the evaluation, though not by the table.
+        for bound in [Bound::Exact, Bound::Upper] {
+            assert!(!search(bound, |raw| raw - 600, -300).2);
+        }
+        // These bounds do not contradict the evaluation, and mate scores are left out.
+        assert!(!search(Bound::Upper, |raw| raw + 600, 300).2);
+        assert!(!search(Bound::Lower, |_| MATE - 5, 300).2);
+        for (bound, score) in
+            [(Bound::Lower, (|raw| raw - 600) as fn(i32) -> i32), (Bound::Upper, |_| 5 - MATE)]
+        {
+            let (raw, result, pruned) = search(bound, score, -300);
+            assert!(pruned && result == raw);
         }
     }
 

@@ -107,11 +107,17 @@ A position is improving when the side to move is not in check and its evaluation
 is higher than at its previous turn, two plies earlier. If it was in check then,
 the turn before that counts; with nothing to compare with, it counts as improving.
 
+**Scores from the table.** The transposition table may know the position from a search that was
+too shallow to end this one. If its score contradicts the evaluation (an exact score, a lower
+bound above it or an upper bound below it, but not a mate score), razoring, reverse futility,
+null move and futility pruning use that score instead. Improving and the correction history
+below still use the evaluation.
+
 **Correction history.** The network makes similar mistakes in positions with the same
 pawns, and in positions where one side has the same other pieces. So each thread remembers
 how far the result of the search was from the evaluation on average, and adds that to the
-evaluation the next time. All the rules above use the corrected evaluation, and so does
-quiescence.
+evaluation the next time. All the rules above use the corrected evaluation, unless the table
+has a better score, and so does quiescence.
 
 - There are three tables: by the pawns of both sides, by White's other pieces and by
   Black's, each on its own for either side to move. The mean of the three averages is added.
