@@ -13,7 +13,12 @@ Small releases, often. When the winners in `main-candidate` add up to about 15 E
 last version, or a new network wins:
 
 1. Play `main-candidate` against the last version at 20+0.2 with `--sprt 0 5`; it must win.
-2. Set the version, on a branch such as `release-v4.2`, and play the rating match.
+2. Set the version, on a branch such as `release-v4.2`, and play the rating match with Cute
+   Chess at 2 minutes + 1 second: 1,008 games against eight engines (`-f mode=cutechess
+   -f games=125 -f time=120+1`, see the README). The user's decision on 2027-01-01. With the
+   match above it takes about 53 of the day's 60 computer hours, so play nothing else that
+   day. These ratings cannot be compared with those up to v4.5's 3643, which came from
+   weaker opponents and shorter games.
 3. Record both results, and open a pull request to `main`. The user merges, and then the
    tag is made and `main-candidate` moves onto the new `main`.
 
@@ -22,7 +27,7 @@ last version, or a new network wins:
 **Planned for 2027-01-02, the user's wish:** the same rating match as on 2027-01-01 (Cute Chess,
 2 minutes + 1 second, 576 games against the same 8 engines, about 29 computer hours), but with
 the network trained only on Stormefish's own games: v4.5 built with `own-games`. First, the
-mode `cutechess` of `.github/workflows/rating.yml` (branch `ccrl-rating`) needs a choice for
+mode `cutechess` of `.github/workflows/rating.yml` needs a choice for
 that build. Write the forecast before it starts. It was 189 Elo weaker than the normal build on
 2026-12-30, before v4.5, so several of these opponents may be too strong for a good estimate:
 look at that first. Leave the rest of the day's hours for the attack network.

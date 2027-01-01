@@ -239,7 +239,7 @@ which asks for the new one.
 | Speed, with the same moves | The same, and compare the speed in `bench` |
 | Anything that changes how it plays, even one number | `cargo test --release`, `scripts/cloud_test.sh --quick`, then `scripts/cloud_test.sh` |
 | Time management, a larger network, and pruning or reductions that depend on depth | The same, and then `scripts/cloud_test.sh --time 20+0.2` |
-| A release | `scripts/cloud_test.sh --time 20+0.2 --base <last version>`, such as `--base v4.2`, and the rating on the CCRL scale. The `own-games` build needs no rating, only a short match against its last version (`--features own-games --sprt 0 5 --games 2016`), and one more with the same network on both sides, to see that the search changes help it too |
+| A release | `scripts/cloud_test.sh --time 20+0.2 --base <last version>`, such as `--base v4.2`. If it wins, [the rating with Cute Chess](#rating-on-the-ccrl-scale), about 1,000 games. Together they take about a day's computer hours. The `own-games` build needs no rating, only a short match against its last version (`--features own-games --sprt 0 5 --games 2016`), and one more with the same network on both sides, to see that the search changes help it too |
 
 `cargo test` checks that the code is correct, and the others are explained below.
 [docs/tools.md](docs/tools.md#tests) lists every test. A quick test that is unclear does not
@@ -391,8 +391,9 @@ stockfish`).
 ### Rating on the CCRL scale
 
 Stockfish at limited strength is an unusual opponent: it plays weak moves on purpose.
-So before a release, also play the eight engines in `scripts/opponents.txt`, on GitHub. Half
-of them were above Stormefish 4.5 in its last estimate, and half below:
+So the rating comes from games against the eight engines in `scripts/opponents.txt`, on GitHub.
+Half of them were above Stormefish 4.5 in its last estimate, and half below. For a quick
+estimate:
 
 ```sh
 gh workflow run rating.yml -f version=v4    # also: -f games=200 -f time=10+0.1
@@ -404,15 +405,16 @@ This plays about 200 games against each engine with our own match tool. The engi
 downloaded from their authors' release pages, and each file's checksum is compared with the
 one in the list.
 
-CCRL plays longer games: 2 minutes + 1 second. For a better estimate, play that with
+CCRL plays longer games: 2 minutes + 1 second. Before a release, play that with
 [Cute Chess](https://github.com/cutechess/cutechess), a program that testers use too:
 
 ```sh
-gh workflow run rating.yml -f mode=cutechess -f version=v4.5 -f games=125 -f time=120+1
+gh workflow run rating.yml --ref main-candidate -f mode=cutechess -f version=v4.5 -f games=125 -f time=120+1
 ```
 
-At about 6 minutes for each game, two at a time, 125 games against each engine take about 50
-computer hours, and 75 games about 31. The games are saved as PGN for 30 days. The conditions
+These are 1,008 games and about 44 computer hours, for a rating with a margin of about 10. Do it
+after the match against the last version has won: that match is more exact about whether the
+new version is better, and takes only about 9 hours. The games are saved as PGN for 30 days. The conditions
 are as near [CCRL's](https://computerchess.org.uk/404/about.html) as is practical:
 
 | | CCRL blitz | Here |
