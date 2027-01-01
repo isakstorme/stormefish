@@ -168,7 +168,7 @@ pub struct Searcher {
     /// Corrected static evaluation at each ply of the current line, for the side to
     /// move there. `None` where it was in check.
     evals: [Option<i32>; MAX_PLY + 1],
-    /// A move the next call of `pvs` must leave out; see `is_singular`.
+    /// A move the next call of `pvs` must leave out; see `singular_extension`.
     left_out: Option<Move>,
     /// Depth of the current iteration.
     root_depth: i32,
@@ -559,12 +559,21 @@ impl Searcher {
             .any(|&k| k == key)
     }
 
-    /// Whether the table move is much better than every other move: a shallower
-    /// search without it stays well below its table score. The idea is described on
-    /// <https://www.chessprogramming.org/Singular_Extensions>.
+    /// How many plies deeper to search the table move. One if it is singular, much better than
+    /// every other move: a shallower search without it stays well below its table score. If
+    /// not, and it beats `beta`, other moves are probably good enough too, so it gets one ply
+    /// less (a negative extension). `beta` is `None` in PV nodes, which are never reduced.
+    /// The ideas are described on <https://www.chessprogramming.org/Singular_Extensions>.
     ///
     /// Must be called before the position is added to `path`.
-    fn is_singular(&mut self, board: &Position, entry: Entry, depth: i32, ply: usize) -> bool {
+    fn singular_extension(
+        &mut self,
+        board: &Position,
+        entry: Entry,
+        depth: i32,
+        beta: Option<i32>,
+        ply: usize,
+    ) -> i32 {
         let score = entry.score as i32;
         if entry.mv.is_none()
             || depth < 8
@@ -572,12 +581,20 @@ impl Searcher {
             || entry.bound == Bound::Upper
             || score.abs() >= MATE_BOUND
         {
-            return false;
+            return 0;
         }
         let bound = score - params::singular();
         self.left_out = entry.mv;
         let others = self.pvs(board, (depth - 1) / 2, bound - 1, bound, ply, false);
-        !self.stopped && others < bound
+        if self.stopped {
+            0
+        } else if others < bound {
+            1
+        } else if beta.is_some_and(|beta| from_tt(score, ply) >= beta) {
+            -1
+        } else {
+            0
+        }
     }
 
     fn pvs(
@@ -736,11 +753,11 @@ impl Searcher {
         // Singular extension. Not in check, which is extended already: so no move
         // gets a deeper search than its parent had. The limit on `ply` stops long
         // forced lines from keeping their full depth.
-        let extend = match entry {
+        let extension = match entry {
             Some(entry) if ply > 0 && !in_check && (ply as i32) < 2 * self.root_depth => {
-                self.is_singular(board, entry, depth, ply)
+                self.singular_extension(board, entry, depth, (!pv_node).then_some(beta), ply)
             }
-            _ => false,
+            _ => 0,
         };
         if self.stopped {
             self.moves.truncate(first);
@@ -788,7 +805,7 @@ impl Searcher {
             let mut s;
             if i == 0 {
                 // The table move comes first, unless it belongs to another position.
-                let extension = (extend && Some(mv) == tt_move) as i32;
+                let extension = if Some(mv) == tt_move { extension } else { 0 };
                 s = -self.pvs(&next, depth - 1 + extension, -beta, -alpha, ply + 1, true);
             } else {
                 // Late move reductions.
@@ -1413,18 +1430,49 @@ mod tests {
         // Taking the queen is much better than anything else.
         let board: Position = "4k3/8/8/3q4/8/8/8/3RK3 w - - 0 1".parse().unwrap();
         let good = entry("d1d5", 400);
-        assert!(s.is_singular(&board, good, 8, 1));
+        assert_eq!(s.singular_extension(&board, good, 8, None, 1), 1);
         // Too shallow, too old, only an upper bound, or a mate score.
-        assert!(!s.is_singular(&board, good, 7, 1));
-        assert!(!s.is_singular(&board, Entry { depth: 4, ..good }, 8, 1));
-        assert!(!s.is_singular(&board, Entry { bound: Bound::Upper, ..good }, 8, 1));
-        assert!(!s.is_singular(&board, entry("d1d5", (MATE - 5) as i16), 8, 1));
+        assert_eq!(s.singular_extension(&board, good, 7, None, 1), 0);
+        assert_eq!(s.singular_extension(&board, Entry { depth: 4, ..good }, 8, None, 1), 0);
+        assert_eq!(s.singular_extension(&board, Entry { bound: Bound::Upper, ..good }, 8, None, 1), 0);
+        assert_eq!(s.singular_extension(&board, entry("d1d5", (MATE - 5) as i16), 8, None, 1), 0);
         // Many moves are about as good as the table move.
-        assert!(!s.is_singular(&Position::default(), entry("e2e4", 0), 8, 1));
+        assert_eq!(s.singular_extension(&Position::default(), entry("e2e4", 0), 8, None, 1), 0);
         // The only legal move is singular, and leaving it out is not stalemate.
         let board: Position = "7k/8/8/8/8/1r6/7p/K7 w - - 0 1".parse().unwrap();
         assert_eq!(board.legal_moves().len(), 1);
-        assert!(s.is_singular(&board, entry("a1a2", -900), 8, 1));
+        assert_eq!(s.singular_extension(&board, entry("a1a2", -900), 8, None, 1), 1);
+    }
+
+    #[test]
+    fn a_table_move_that_beats_beta_but_is_not_singular_gets_a_ply_less() {
+        // A pawn ending, so that no null move ends the search after the table move.
+        let board: Position = "4k3/pppppppp/8/8/8/8/PPPPPPPP/4K3 w - - 0 1".parse().unwrap();
+        let mv: Move = "e2e4".parse().unwrap();
+        let entry = Entry { mv: Some(mv), score: 0, depth: 7, bound: Bound::Lower };
+        let mut s = at_depth(8);
+        // The table score has to reach beta.
+        assert_eq!(s.singular_extension(&board, entry, 8, Some(0), 1), -1);
+        assert_eq!(s.singular_extension(&board, entry, 8, Some(1), 1), 0);
+        // Without a singular search, nothing is known about the other moves.
+        assert_eq!(s.singular_extension(&board, entry, 7, Some(0), 1), 0);
+        // Nor when it was stopped.
+        s.stopped = true;
+        assert_eq!(s.singular_extension(&board, entry, 8, Some(0), 1), 0);
+
+        // The depth of the search after the table move.
+        let depth_after = |score, alpha| {
+            let mut s = at_depth(8);
+            s.tt.store(board.hash(), Entry { score, ..entry });
+            s.pvs(&board, 8, alpha, 0, 1, false);
+            let mut next = board.clone();
+            next.play(mv);
+            s.tt.load(next.hash()).unwrap().depth
+        };
+        let full = depth_after(-1, -1);
+        assert_eq!(depth_after(0, -1), full - 1);
+        // PV nodes keep the full depth.
+        assert_eq!(depth_after(0, -100), full);
     }
 
     #[test]

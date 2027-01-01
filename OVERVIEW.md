@@ -93,6 +93,7 @@ The names in code style are their numbers in `src/params.rs`.
 | --- | --- | --- |
 | Check extension | One ply deeper when in check. | There are few answers to a check, and stopping there would hide what it leads to. |
 | Singular extension | One ply deeper for the table move when, from depth 8, a search of about half the depth without it finds that every other move is worse by more than a margin (`singular`). | When only one move works, a mistake about it is costly. |
+| Negative extension | One ply shallower for the table move when that search finds another move that is not worse by the margin, and the table score is at least beta. Not in PV nodes. | Other moves are probably good enough too, so a mistake about this one matters less. |
 | Internal iterative reduction | One ply shallower at depth 5+ when the table has no move to try first. | Without a good first move the search is slow. A shallower search finds one for the next round. |
 | Razoring | Depth 1 and 2: if the evaluation is far below alpha (`razoring` for each ply), only search captures, and stop if they do not help. | So far behind, only winning material could help. |
 | Reverse futility pruning | Depth 6 or less: stop if the evaluation beats beta by a margin for each ply (`reverse_futility`), which is smaller when improving. | So far ahead, the opponent would have avoided the position. |
