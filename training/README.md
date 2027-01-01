@@ -55,6 +55,9 @@ KING_BUCKETS=yes HIDDEN=1024 RESULT_SHARE=0.1 training/train.sh leela-kings /kag
 `ATTACKS=attacked`, `hanging` or `both` trains a network whose inputs also tell
 [about attacks](#attacks); without it, or with `none`, they do not.
 
+`LAYERS=8` or `16` trains a network with [small layers](#small-layers) before the score;
+without it, or with `none`, it has none.
+
 `RESULT_SHARE` is how much of the game's result the network learns; the rest is the score.
 Without it, 0.3. The error is always measured with 0.3, so that it can be compared.
 
@@ -144,7 +147,9 @@ With `leela-2022`, add after "master-binpacks": "and by linrock in
    `--features own-games`.
 2. In `src/network.rs`, next to the name of the file, set `HIDDEN` to its size, `BUCKETS` to
    `crate::king_buckets::COUNT` if it was trained with king buckets and otherwise to 1,
-   `ATTACKS` to the kind it was trained with (`Attacks::None` without `ATTACKS`), and
+   `ATTACKS` to the kind it was trained with (`Attacks::None` without `ATTACKS`),
+   `Chosen` to `super::Direct`, or with `LAYERS` to `crate::small_layers::Layers<8, 4>` or
+   `Layers<16, 8>`, and
    `SCALE` to the size its scores should have. If the size is wrong, the engine does not compile,
    and says so. 400 is the scale of the training. The normal network uses 180, because
    those trained on Leela's games give about twice the scores.
@@ -222,6 +227,55 @@ and areas share a part of each weight in training, as described above. `evaluate
 need the kind too, such as `trainer evaluate <folder> hanging <network.bin>`. They refuse a file
 with another number of states, but cannot tell `attacked` and `hanging` apart. In the trainer,
 finding the inputs of a position takes about 0.22 µs instead of 0.06 on a laptop, for one thread.
+
+### Small layers
+
+Without `LAYERS`, the hidden values go straight to the score. With `LAYERS=8` or `16`, there are
+two small layers in between, so that the network can combine what it sees. Both sides together
+have as many inputs for the first as there are hidden values on one side:
+
+```
+(768 x king buckets x states -> 1024)x2 -> 1024 products -> 8 or 16 -> 32 -> 1
+```
+
+1. The hidden values are limited to 0 to 1. Those of each side are cut in two halves, and the
+   first of one half is multiplied by the first of the other, and so on.
+2. A layer to 8 or 16 values, and one to 32. Each value is limited to 0 to 1 and squared.
+3. A layer to the score.
+
+There are 8 of each layer, and the number of pieces chooses one, as for the 8 outputs above. It
+works with every `HIDDEN`, `KING_BUCKETS`, `ATTACKS` and `RESULT_SHARE`.
+
+The engine skips each group of four products that are all zero, so its speed depends on how
+many there are. `evaluate` and `scores` print it for such a network, for example "2.5% of the
+inputs of the first small layer are not zero, and 9.7% of the groups of four". With 1024 hidden
+values and made-up weights, the engine searched about 7 to 9% fewer positions per second on a
+laptop with 16 values if 10% of the groups are not zero, 17% with 30%, and 21% with 50%. With 8
+values: 5%, 11% and 14%.
+
+**File.** After the hidden biases, in this order, each for the 8 outputs in turn. Lowest byte
+first, and the whole file is filled up to a multiple of 64 bytes:
+
+| Part | Type | One is | Order, for each output |
+|---|---|---|---|
+| Weights of the first layer | i8 | 64 | For each group of 4 inputs, for each value, the 4 weights |
+| Its biases | i32 | 127 x 64 | |
+| Weights of the second layer | i16 | 512 | For each 2 inputs, for each of the 32 values, the 2 weights |
+| Its biases | i32 | 127 x 127 x 512 | |
+| Weights of the last layer | i16 | 1024 | |
+| Its bias | i32 | 15878 x 1024 | |
+
+The inputs of the first layer are the products of the side to move, then of the other side. In
+each 32, the second and third eight change places, because that is how AVX2 packs them. The
+engine rounds the products down to whole numbers up to 127, and so does the training. The size
+of the file tells the trainer whether a network has such layers, and the engine does not
+compile with the wrong size. `src/small_layers.rs` and `trainer/src/layers.rs` compute the score.
+
+**Sources.** Several layers, and multiplying the hidden values in pairs, are described on
+[chessprogramming.org](https://www.chessprogramming.org/NNUE). Skipping zeros in groups of four
+comes from the text of the
+[documentation of Stockfish's trainer](https://github.com/official-stockfish/nnue-pytorch/blob/master/docs/nnue.md).
+The sizes of the numbers and the code are our own.
 
 ## Log
 

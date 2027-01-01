@@ -12,9 +12,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::position::Position;
-use crate::network::{Evaluator, output_for};
 use crate::search::Searcher;
-use crate::small_layers::{Shape, Trial};
 use crate::time::Limits;
 
 pub const DEFAULT_DEPTH: i32 = 14;
@@ -64,14 +62,8 @@ pub fn run(depth: i32) {
 
 /// Total nodes, and the time spent searching.
 fn measure(depth: i32) -> (u64, Duration) {
-    measure_with(depth, &mut None)
-}
-
-/// The same, with something else computed in place of the network's output.
-fn measure_with(depth: i32, trial: &mut Option<Box<Trial>>) -> (u64, Duration) {
     let limits = Limits { depth: Some(depth), ..Default::default() };
     let mut searcher = Searcher::new(HASH_MB, Arc::new(AtomicBool::new(false)));
-    searcher.evaluator.trial = trial.take();
     let (mut nodes, mut time) = (0, Duration::ZERO);
     for fen in POSITIONS {
         let board: Position = fen.parse().expect("invalid bench position");
@@ -82,108 +74,7 @@ fn measure_with(depth: i32, trial: &mut Option<Box<Trial>>) -> (u64, Duration) {
         time += start.elapsed();
         nodes += searcher.nodes();
     }
-    *trial = searcher.evaluator.trial.take();
     (nodes, time)
-}
-
-/// Measures what small layers in the network would cost: see small_layers.rs. Each shape is
-/// compared with the present output in `pairs` pairs of runs, one right after the other.
-pub fn compare_layers(pairs: usize) {
-    thread::Builder::new()
-        .stack_size(32 << 20)
-        .spawn(move || compare(pairs))
-        .expect("failed to start search thread")
-        .join()
-        .expect("search failed");
-}
-
-fn compare(pairs: usize) {
-    let mut trial = Some(Box::new(Trial::new()));
-    let (nodes, _) = measure_with(DEFAULT_DEPTH, &mut trial);
-    let scores = trial.as_ref().unwrap().scores.len();
-    let [values, groups] = trial.as_ref().unwrap().active.map(|sum| 100.0 * sum / scores as f64);
-    println!("Nodes: {nodes}, outputs: {scores}");
-    println!("Products that are not zero with the present network: {values:.1}%, groups of four: {groups:.1}%");
-    // As many as with the real values, to see what the mask itself costs.
-    let real = Some(groups.round() as u64);
-
-    let mut changes = vec![(Shape::Nothing, None)];
-    for shape in [Shape::Small16x32, Shape::Small8x32] {
-        changes.extend([None, real, Some(10), Some(30), Some(50), Some(75), Some(95)].map(|percent| (shape, percent)));
-    }
-    let mut run = |shape, percent| {
-        trial.as_mut().unwrap().start(shape, percent);
-        let (n, time) = measure_with(DEFAULT_DEPTH, &mut trial);
-        assert_eq!((n, trial.as_ref().unwrap().used), (nodes, scores), "another search");
-        time.as_secs_f64()
-    };
-    let mut times = vec![Vec::new(); changes.len()];
-    let mut since = None;
-    busy(&mut since);
-    for pair in 0..pairs {
-        for (&(shape, percent), times) in changes.iter().zip(&mut times) {
-            // Each is first in half of its pairs.
-            let (present, new);
-            if pair % 2 == 0 {
-                present = run(Shape::Present, None);
-                new = run(shape, percent);
-            } else {
-                new = run(shape, percent);
-                present = run(Shape::Present, None);
-            }
-            println!("run {shape:?} {percent:?} {present:.4} {new:.4} busy {:.2}", busy(&mut since));
-            times.push((present, new));
-        }
-    }
-    let quartiles = |mut numbers: Vec<f64>| {
-        numbers.sort_by(f64::total_cmp);
-        [1, 2, 3].map(|q| numbers[(numbers.len() - 1) * q / 4])
-    };
-    println!("Fewer nodes per second than now, and more time for each output: quartiles");
-    for ((shape, percent), times) in changes.iter().zip(&times) {
-        let slower = quartiles(times.iter().map(|(present, new)| 100.0 * (1.0 - present / new)).collect());
-        let longer = quartiles(times.iter().map(|(present, new)| 1e9 * (new - present) / scores as f64).collect());
-        println!("{shape:?}, {percent:?}% of groups: {slower:.1?} %, {longer:.1?} ns");
-    }
-    let all: Vec<f64> = times.iter().flatten().map(|(present, _)| nodes as f64 / present).collect();
-    println!("Present: {:.0?} nodes/second", quartiles(all));
-
-    // One output at a time, with everything in the cache.
-    let mut evaluator = Evaluator::new(POSITIONS.len());
-    let boards = POSITIONS.map(|fen| fen.parse::<Position>().expect("invalid bench position"));
-    for (ply, board) in boards.iter().enumerate() {
-        evaluator.evaluate(board, ply);
-    }
-    let mut trial = trial.unwrap();
-    for (shape, percent) in [(Shape::Present, None)].into_iter().chain(changes) {
-        let rounds = quartiles((0..101).map(|_| {
-            trial.start(shape, percent);
-            let start = Instant::now();
-            for _ in 0..100 {
-                for (ply, board) in boards.iter().enumerate() {
-                    let side = board.side_to_move() as usize;
-                    let hidden = evaluator.hidden(ply);
-                    let output = output_for(board.occupied().len());
-                    trial.score(&hidden[side], &hidden[1 - side], output, || evaluator.present(ply, board));
-                }
-            }
-            1e9 * start.elapsed().as_secs_f64() / (100 * boards.len()) as f64
-        }).collect());
-        println!("Alone: {shape:?}, {percent:?}%: {rounds:.1?} ns");
-    }
-}
-
-/// How many processors were busy on average since the last call, on Linux. Programs besides the
-/// bench make the times less reliable.
-fn busy(since: &mut Option<(Instant, f64)>) -> f64 {
-    let stat = std::fs::read_to_string("/proc/stat").unwrap_or_default();
-    // In hundredths of a second: user, nice, system, idle, waiting, and interrupts.
-    let fields = stat.lines().next().unwrap_or_default().split_whitespace().skip(1).take(7);
-    let numbers: Vec<f64> = fields.filter_map(|field| field.parse().ok()).collect();
-    let used = (numbers.iter().sum::<f64>() - numbers.iter().skip(3).take(2).sum::<f64>()) / 100.0;
-    let now = Instant::now();
-    let (before, used_before) = since.replace((now, used)).unwrap_or((now, used));
-    (used - used_before) / (now - before).as_secs_f64().max(1e-6)
 }
 
 #[cfg(test)]

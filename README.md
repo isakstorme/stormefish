@@ -437,6 +437,7 @@ This uses every thread and makes about 3 million positions an hour on a laptop w
 | `src/network.rs` | Position evaluation with a neural network |
 | `src/king_buckets.rs` | Areas of the king, for networks that have weights for each |
 | `src/piece_states.rs` | Which pieces are attacked and defended, for networks that have weights for each case |
+| `src/small_layers.rs` | Small layers before the score, for networks that have them |
 | `src/network.bin` | The network's weights |
 | `src/network-own-games.bin` | The same for the build with `--features own-games` |
 | `src/eval.rs` | The hand-written evaluation used before, and piece values |
