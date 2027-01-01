@@ -61,9 +61,16 @@ The bench command below can confirm that, so build it first.
       at much faster games than it was calibrated for. Use the versions CCRL rated,
       and a clock as close to theirs as time allows. Only run these engines: do not
       read their code. Do it again for each release.
-- [ ] **Listed by CCRL:** after the neural network, ask the CCRL testers to rate a
-      release. It needs ready-made programs, also for Windows, and an engine that
-      never crashes or loses on time.
+- [ ] **Listed by CCRL:** ask the CCRL testers to rate a release, with a post on TalkChess (the
+      user wants this soon, 2027-01-01). Best with the next release, since they cannot test
+      every version. Before that:
+      - [x] Programs for Windows and Linux (`.github/workflows/programs.yml`, 2027-01-01): made
+            and tested for each branch `release-*` and each tag, with the same bench nodes
+      - [ ] A release page on GitHub with both programs: the user publishes it
+      - [ ] A match on Windows with Cute Chess, also with more threads and a large hash
+      - [ ] A match with 40 moves per period, as in CCRL's 40/15 list
+      - [ ] The comparison with other engines, below
+      - [ ] A draft of the post, with a link to `ORIGINS.md`
 - [ ] **Compare the code with other engines**, before asking CCRL to test Stormefish: a
       program compares it with Stockfish and a few engines in Rust, and shows only how similar
       they are, never their code. Rewrite a part that stands out. See `ORIGINS.md`.
