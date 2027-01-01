@@ -8,6 +8,10 @@ Basic analysis already works in any UCI chess program: infinite search, `stop`,
 evaluation, depth and best line. These would make it more useful:
 
 - [x] **MultiPV:** show the best few moves with evaluations, not just one
+- [ ] **MultiPV only as an option at compilation** (the user's idea): a build for games
+      without it. Probably not worth it: when off, it costs a few instructions per depth,
+      and no difference in speed could be measured on 2026-12-31. Chess programs would then
+      need a build of their own for analysis.
 - [ ] **More search info:** hash table usage (`hashfull`) and deepest line reached
       (`seldepth`)
 - [x] **`searchmoves`:** analyse only chosen moves
