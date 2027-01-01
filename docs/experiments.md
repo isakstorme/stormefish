@@ -101,7 +101,8 @@ Largest possible gain first:
 | 2026-12-31 | The same (`reverse-futility-9`), full test of at most 4,032 games | -1 to +8 | **-2 (-6 to +3)**, 4,032 games, lost (LLR -4.00) | Dropped |
 | 2026-12-31 | History pruning (`history-pruning`): up to depth 4, skip quiet moves that did badly before, by the scores that order them (below -1000 for each ply) | -5 to +12 | Bench 4.63M to 4.51M nodes. **-5 (-16 to +7)** in the quick test, 1,008 games. A first match with a limit of -4000 was stopped, since that skips almost nothing | Dropped |
 | 2026-12-31 | Adaptive null move reduction (`null-move-adaptive`): search up to 3 plies less deep the further the evaluation is above beta. It lost 11 Elo with the evaluation of version 3; tried again with the network | -5 to +10 | Bench 4.63M to 4.93M nodes. **+1 (-11 to +12)** in the quick test, 1,008 games | Full test |
-| 2026-12-31 | The same (`null-move-adaptive`), full test of at most 4,032 games | -4 to +5 | Running | |
+| 2026-12-31 | The same (`null-move-adaptive`), full test of at most 4,032 games | -4 to +5 | **+0 (-4 to +5)**, 4,032 games, undecided (LLR -2.16) | Dropped: no gain |
+| 2027-01-01 | A more varied opening book for the bot, since it nearly always played the same openings (the user's wish): 1,500 positions, at most 5 moves up to 25 centipawns worse than the best (before: 800, 3 and 10), searched by v4.5 | -5 to +5 | 3,217 moves. Checked again by v4.5; 10 moves about half a pawn or more too weak were taken out | No match: only the bot uses it |
 
 ## Merged without a match
 
