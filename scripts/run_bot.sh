@@ -45,7 +45,14 @@ done
 cargo build --release --quiet
 cp lichess/daily_limit.py lichess-bot/lib/ # used by daily-limit.patch
 # Stormefish's additions to lichess-bot; applied once, kept across restarts.
+# A copy of each is kept in lichess-bot/.git, to take the old version out when one changes.
+applied=lichess-bot/.git/stormefish-patches
+mkdir -p "$applied"
 for patch in lichess/*.patch; do
+    old=$applied/${patch##*/}
+    if [[ -s $old ]] && ! cmp -s "$old" "$patch"; then
+        git -C lichess-bot apply --reverse "../$old" && rm "$old"
+    fi
     if ! git -C lichess-bot apply --reverse --check "../$patch" 2>/dev/null; then
         if ! git -C lichess-bot apply "../$patch"; then
             if [[ $patch == */daily-limit.patch ]]; then
@@ -53,8 +60,10 @@ for patch in lichess/*.patch; do
                 exit 1
             fi
             echo "Warning: $patch does not apply to this lichess-bot; running without it." >&2
+            continue
         fi
     fi
+    cp "$patch" "$old"
 done
 # Two copies on one account keep disconnecting each other.
 if [[ -s server.conf ]]; then

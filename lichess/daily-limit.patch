@@ -1,11 +1,11 @@
 Stormefish's limit on games against bots. scripts/run_bot.sh applies this to the
 lichess-bot checkout when it is not applied yet, and copies daily_limit.py into lib/.
 
-- After 100 games against bots in 24 hours, decline challenges from bots and send none,
-  until the oldest of those games is a day old. People can always play.
+- After 100 games against bots in 24 hours, play no more of them, and go offline when no
+  game is going on. Come back when enough of those games are a day old.
 
 diff --git a/lib/lichess_bot.py b/lib/lichess_bot.py
-index 0fa78df..d26e0ff 100644
+index 0fa78df..a069688 100644
 --- a/lib/lichess_bot.py
 +++ b/lib/lichess_bot.py
 @@ -27,6 +27,7 @@ import contextlib
@@ -16,7 +16,45 @@ index 0fa78df..d26e0ff 100644
  from lib.timer import Timer, seconds, msec, hours, to_seconds
  from lib.lichess import stop
  from lib.lichess_types import (UserProfileType, EventType, GameType, GameEventType, CONTROL_QUEUE_TYPE,
-@@ -420,7 +421,7 @@ def lichess_bot_main(li: lichess.Lichess,
+@@ -242,6 +243,18 @@ def thread_logging_configurer(queue: LOGGING_QUEUE_TYPE) -> None:
+     root.setLevel(logging.DEBUG)
+ 
+ 
++def wait_offline(bot_game_limit: DailyLimit) -> bool:
++    """Stormefish: stay offline while the limit of games against bots is reached. False if asked to stop."""
++    announced = 0.0
++    while not stop.terminated and bot_game_limit.wait() and bot_game_limit.full:
++        if announced != bot_game_limit.free_at:
++            announced = bot_game_limit.free_at
++            until = datetime.datetime.fromtimestamp(announced)
++            logger.info(f"Offline until {until:%c}: {bot_game_limit.reason}")
++        time.sleep(1)
++    return not stop.terminated
++
++
+ def start(li: lichess.Lichess, user_profile: UserProfileType, config: Configuration, logging_level: int,
+           log_filename: str | None, disable_auto_logging: bool, one_game: bool = False) -> None:
+     """
+@@ -255,6 +268,10 @@ def start(li: lichess.Lichess, user_profile: UserProfileType, config: Configurat
+     :param disable_auto_logging: Whether to disable automatic logging.
+     :param one_game: Whether the bot should play only one game. Only used in `test_bot/test_bot.py` to test lichess-bot.
+     """
++    # Without an answer about its games, connect, so as not to leave one.
++    if li.get_ongoing_games() == [] and not wait_offline(DailyLimit(user_profile["username"])):
++        return
++
+     logger.info(f"You're now connected to {config.url} and awaiting challenges.")
+     manager = multiprocessing.Manager()
+     challenge_queue: MULTIPROCESSING_LIST_TYPE = manager.list()
+@@ -386,6 +403,7 @@ def lichess_bot_main(li: lichess.Lichess,
+             if event["type"] == "local_game_done":
+                 active_games.remove_game(event["game"]["id"])
+                 matchmaker.game_done()
++                matchmaker.bot_game_limit.wait()  # Stormefish: count the games again
+                 log_proc_count("Freed", active_games)
+                 one_game_completed = True
+             elif event["type"] == "challenge":
+@@ -420,9 +438,13 @@ def lichess_bot_main(li: lichess.Lichess,
                                               play_game_args,
                                               active_games,
                                               max_games)
@@ -24,8 +62,14 @@ index 0fa78df..d26e0ff 100644
 +            accept_challenges(li, challenge_queue, active_games, max_games, max_bot_games, matchmaker.bot_game_limit)
              matchmaker.challenge(active_games, challenge_queue, max_bot_games)
              check_online_status(li, user_profile, last_check_online_time)
++            # Stormefish: go offline at the limit. After the restart, start() waits.
++            if matchmaker.bot_game_limit.full and not active_games and not challenge_queue:
++                logger.info(f"Going offline: {matchmaker.bot_game_limit.reason}")
++                stop.restart = True
  
-@@ -507,7 +508,8 @@ def start_low_time_games(low_time_games: list[GameType], active_games: ActiveGam
+             control_queue.task_done()
+ 
+@@ -507,7 +529,8 @@ def start_low_time_games(low_time_games: list[GameType], active_games: ActiveGam
  
  
  def accept_challenges(li: lichess.Lichess, challenge_queue: MULTIPROCESSING_LIST_TYPE,
@@ -35,7 +79,7 @@ index 0fa78df..d26e0ff 100644
      """Accept a challenge."""
      while len(active_games) < max_games and challenge_queue:
          chlng = challenge_queue[0]
-@@ -521,6 +523,12 @@ def accept_challenges(li: lichess.Lichess, challenge_queue: MULTIPROCESSING_LIST
+@@ -521,6 +544,12 @@ def accept_challenges(li: lichess.Lichess, challenge_queue: MULTIPROCESSING_LIST
              break
  
          challenge_queue.pop(0)

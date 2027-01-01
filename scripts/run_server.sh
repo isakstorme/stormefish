@@ -81,6 +81,11 @@ for _ in {1..60}; do
         echo "The bot is online. See its output with: scripts/run_server.sh --log"
         exit
     fi
+    if journalctl --user -u stormefish --since "@$since" -o cat | grep "Offline until" >/dev/null; then
+        echo "The bot runs, but stays offline for now: it has played its 100 games against bots."
+        echo "See when it comes back with: scripts/run_server.sh --log"
+        exit
+    fi
     sleep 5
 done
 echo "The bot has not connected in 5 minutes. See: scripts/run_server.sh --log" >&2

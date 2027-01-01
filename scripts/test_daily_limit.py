@@ -22,8 +22,8 @@ class Lichess:
             raise OSError("no answer")
         return {str(at): at for at in self.starts if at >= since}
 
-    def limit(self, number=100):
-        return DailyLimit("Stormefish", number, self.load, lambda: self.now)
+    def limit(self, number=100, spare=1):
+        return DailyLimit("Stormefish", number, spare, self.load, lambda: self.now)
 
 
 class Tests(unittest.TestCase):
@@ -54,12 +54,23 @@ class Tests(unittest.TestCase):
         self.assertEqual(len([a for a in lichess.starts if a > lichess.now - DAY]), 99)
         self.assertEqual(limit.wait(), 0)
 
+    def test_comes_back_with_games_to_spare(self):
+        lichess = Lichess([])
+        lichess.starts = [lichess.now - 600 * i for i in range(1, 101)]
+        limit = lichess.limit(spare=10)
+        lichess.now += limit.wait()
+        self.assertTrue(limit.full)
+        self.assertEqual(len([a for a in lichess.starts if a > lichess.now - DAY]), 90)
+        self.assertEqual(limit.wait(), 0)
+        self.assertFalse(limit.full)
+
     def test_no_games_against_bots_without_an_answer(self):
         lichess = Lichess([])
         limit = lichess.limit()
         lichess.down = True
         self.assertEqual(limit.wait(), RETRY)
         self.assertIn("no answer", limit.reason)
+        self.assertFalse(limit.full)  # so the bot does not go offline
         lichess.down = False
         lichess.now += RETRY
         self.assertEqual(limit.wait(), 0)
