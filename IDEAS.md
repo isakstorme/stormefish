@@ -298,7 +298,7 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       - *Tried:* 1.5 times as long for each move when pondering, since part of it is free
         (`ponder-time`): +1 Elo (-4 to +7) in 3,024 games at 5+0.05, so not merged. If it is
         tried again, do it at a longer time control, or only with an increment.
-- [x] **An opening book of its own** (since 2026-12-30, now 1,500 positions, only for
+- [x] **An opening book of its own** (since 2026-12-30, now 3,500 positions, only for
       the bot; make it again after a new network, and larger if it helps): positions that Stormefish has searched in
       advance, so it saves time in the opening and still plays its own moves. On
       Lichess it now plays without a book, and spent about 5 seconds a move in the
@@ -323,8 +323,8 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       moves, and use the time for more positions instead. For example up to 5 moves at most 25
       centipawns worse in the first 5 moves, and after that up to 2, at most 10 worse. Now it
       is 5 and 25 everywhere. `examples/build_book.rs` can do it since 2027-01-01 (`early=5
-      late_moves=2 late_margin=10`). Next: `build_book thin` on the book of 3,500 positions
-      that Kaggle is making, and then continue that one with these limits.
+      late_moves=2 late_margin=10`). The bot's book of 3,500 positions
+      was thinned out with it, and is being continued with these limits.
 - [ ] **A book without the Lichess database** (the user's wish for later, 2027-01-01): now the
       engine alone chooses and scores Stormefish's moves, but the moves that people play decide
       which replies the book prepares for. Instead, the engine could choose the opponent's
