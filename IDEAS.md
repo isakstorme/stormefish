@@ -311,6 +311,20 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       - *Test:* with a clock, with against without this book, from the first position.
         The usual matches start after the opening, so they cannot show it. Expect a
         small gain.
+- [ ] **More choice early in the book, less later** (the user's idea, 2027-01-01): in the first
+      moves, a wide choice makes the games varied and costs little. Later, play only the best
+      moves, and use the time for more positions instead. For example up to 5 moves at most 25
+      centipawns worse in the first 5 moves, and after that up to 2, at most 10 worse. Now it
+      is 5 and 25 everywhere. A finished book can be thinned out like this without searching
+      again: do that first with the book of 3,500 positions. Then give
+      `examples/build_book.rs` both limits, so that it does not search positions after moves
+      that are no longer in the book.
+- [ ] **Work on the book on the server when the bot is done for the day** (the user's idea,
+      2027-01-01): Lichess lets a bot play 100 games a day against bots. At about 200 positions
+      an hour with 4 searches at a time, a free hour helps a little every day. It has to stop
+      at once when a game starts, since people can still challenge the bot, and it must never
+      change the book that the bot is using. On 1 January the bot would reach 100 games only
+      about an hour before the end of the day (UTC), so Kaggle's free processors do much more.
 - [ ] **Endgame tablebases in the search:** look up endings with up to 5 pieces while
       searching (Syzygy files, about 1 GB on disk), so the engine sees early that a trade
       wins or draws. The bot already plays endings with 7 pieces or fewer from Lichess's
