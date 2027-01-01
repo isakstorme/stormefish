@@ -34,7 +34,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::{File, OpenOptions, TryLockError};
-use std::io::{self, BufWriter, Read, Write};
+use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
@@ -178,7 +178,7 @@ impl Building {
     fn open(path: &str, settings: &str, opponent: Opponent) -> Result<Building, Error> {
         let header = format!("{FORMAT}\n# {settings}\n");
         let mut file =
-            OpenOptions::new().read(true).append(true).create(true).open(path)?;
+            OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?;
         // Two builders would save the same positions. The lock ends with the program.
         file.try_lock().map_err(|e| match e {
             TryLockError::WouldBlock => format!("{path} is in use by another build_book"),
@@ -202,7 +202,9 @@ impl Building {
             .into());
         }
         if whole < text.len() {
+            // Not opened for appending, since Windows does not allow this then.
             file.set_len(whole as u64)?;
+            file.seek(SeekFrom::End(0))?;
         }
         Ok(Building { opponent, book, file, searching: BTreeSet::new() })
     }
