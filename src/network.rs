@@ -26,6 +26,7 @@ use crate::bitboard::BitBoard;
 use crate::king_buckets;
 use crate::piece_states::{Attacks, States};
 use crate::position::Position;
+use crate::small_layers::Trial;
 use crate::types::{Color, Piece, Square};
 
 /// The file with the weights, and what belongs to it.
@@ -56,7 +57,8 @@ mod chosen {
     pub const SCALE: i64 = 400;
     pub const ATTACKS: Attacks = Attacks::None;
 }
-use chosen::{ATTACKS, BUCKETS, HIDDEN, SCALE};
+pub(crate) use chosen::HIDDEN;
+use chosen::{ATTACKS, BUCKETS, SCALE};
 
 /// Each piece has other weights in each of its states: see piece_states.rs.
 const STATES: usize = ATTACKS.states();
@@ -68,16 +70,16 @@ pub const FILE: &[u8] = include_bytes!(network_file!());
 const BLOCK: usize = 128;
 const _: () = assert!(HIDDEN % BLOCK == 0, "HIDDEN must be a multiple of BLOCK");
 /// One is this number in the hidden values and in the output weights.
-const QA: i32 = 255;
+pub(crate) const QA: i32 = 255;
 const QB: i32 = 64;
 /// Each output is for four numbers of pieces: 2 to 5, 6 to 9, and so on. The last one is
 /// only for 30 to 32. The trainer has the same rule.
-const OUTPUTS: usize = 8;
+pub(crate) const OUTPUTS: usize = 8;
 const PIECES_PER_OUTPUT: usize = 32 / OUTPUTS;
 /// Keeps scores away from those that mean mate.
 pub(crate) const MAX_SCORE: i64 = 20_000;
 
-type Values = [i16; HIDDEN];
+pub(crate) type Values = [i16; HIDDEN];
 
 /// The file from the trainer: whole numbers of 2 bytes, lowest byte first.
 #[repr(C, align(64))]
@@ -104,6 +106,12 @@ static NETWORK: Network<BUCKETS, STATES> =
     unsafe { std::mem::transmute(*include_bytes!(network_file!())) };
 
 impl<const BUCKETS: usize, const STATES: usize> Network<BUCKETS, STATES> {
+    /// The score in centipawns for the side to move.
+    fn score(&self, values: &[Values; 2], board: &Position) -> i32 {
+        let score = self.unscaled_score(values, board) * SCALE / (QA * QB) as i64;
+        score.clamp(-MAX_SCORE, MAX_SCORE) as i32
+    }
+
     /// The score for the side to move, before `SCALE`, from the hidden values as seen by
     /// White and by Black.
     fn unscaled_score(&self, [white, black]: &[Values; 2], board: &Position) -> i64 {
@@ -119,7 +127,7 @@ impl<const BUCKETS: usize, const STATES: usize> Network<BUCKETS, STATES> {
 }
 
 /// Which output to use with so many pieces on the board, kings and pawns included.
-fn output_for(pieces: usize) -> usize {
+pub(crate) fn output_for(pieces: usize) -> usize {
     (pieces - 2) / PIECES_PER_OUTPUT
 }
 
@@ -227,6 +235,8 @@ pub struct Evaluator<const B: usize = BUCKETS, const S: usize = STATES> {
     /// The last position of each `View` that was not updated from another ply. With 6 buckets
     /// and 1024 values, about 50 kB.
     kept: Kept,
+    /// Only for `stormefish bench-layers`.
+    pub(crate) trial: Option<Box<Trial>>,
 }
 
 impl Evaluator {
@@ -246,6 +256,7 @@ impl<const B: usize, const S: usize> Evaluator<B, S> {
             attacks,
             plies: vec![Hidden { values: [values; 2], scene: Scene::EMPTY }; max_ply + 1],
             kept: vec![[[empty.clone(), empty.clone()], [empty.clone(), empty]]; B],
+            trial: None,
         }
     }
 
@@ -253,9 +264,24 @@ impl<const B: usize, const S: usize> Evaluator<B, S> {
     /// it is fastest when the parent of the position was evaluated at `ply - 1`.
     pub fn evaluate(&mut self, board: &Position, ply: usize) -> i32 {
         self.update(board, ply);
-        let score = self.network.unscaled_score(&self.plies[ply].values, board);
-        let score = score * SCALE / (QA * QB) as i64;
-        score.clamp(-MAX_SCORE, MAX_SCORE) as i32
+        let values = &self.plies[ply].values;
+        let present = || self.network.score(values, board);
+        if let Some(trial) = &mut self.trial {
+            let side = board.side_to_move();
+            let (us, them) = (&values[side as usize], &values[!side as usize]);
+            return trial.score(us, them, output_for(board.occupied().len()), present);
+        }
+        present()
+    }
+
+    /// The hidden values at `ply`, of the last position evaluated there.
+    pub(crate) fn hidden(&self, ply: usize) -> &[Values; 2] {
+        &self.plies[ply].values
+    }
+
+    /// The real network's score from those hidden values.
+    pub(crate) fn present(&self, ply: usize, board: &Position) -> i32 {
+        self.network.score(&self.plies[ply].values, board)
     }
 
     /// Makes the hidden values at `ply` those of this position.
