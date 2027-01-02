@@ -241,8 +241,10 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
         Speed in the engine (branch `attack-inputs`, with copied weights, so the same search):
         33% slower with attacked and defended, 22% with only attacked, 15% with one state for
         attacked and not defended (29%, 19% and 11.5% with the newer code). The trainer knows
-        all three (`ATTACKS`). Next: compare their errors after short trainings, and train the
-        best one fully.
+        all three (`ATTACKS`). On 2027-01-02, a full training with `hanging` had a 2.1% lower error
+        but was about 17% slower, and got -7 (-20 to +6) in the quick test: dropped (branch
+        `leela-hanging`). To try it again, first make it faster, or combine it with small
+        layers if those win, since an input that costs time then may be worth more.
       - *More layers:* now the 1024 hidden values of each side go straight to the score. Put two
         small layers in between, such as 16 and 32 values, so that the network can combine
         what it sees, such as an open king and an enemy queen nearby. The idea is described on
