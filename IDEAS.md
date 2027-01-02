@@ -261,9 +261,13 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
         trainer and the engine know this structure now (`LAYERS=8` or `16`, same branch, not
         merged). In short trainings on 2027-01-02, 8 values had a 2.4% lower error and 16 a 1.7%
         lower one, but 66% of the groups were not zero, so the engine was 16% and 23% slower.
-        A full training with 8 is started. If it is not clearly better, first try to make
-        more groups zero: put hidden values that are often zero together next to each other
-        (this changes no score), or reward zeros in the training.
+        After a full training with 8, the error was 5.1% lower and the engine 16% slower, but it
+        got -10 (-23 to +2) in the quick test, and no better with other score sizes: dropped
+        (branch `leela-layers8`). The reason is not known. To find out, play it with fixed
+        nodes, which shows whether its judgement or its speed is at fault. Two suspects: its
+        scores of won positions stop at about 850 centipawns, and the search is tuned for the
+        old network. For more speed, make more groups zero: put hidden values that are often
+        zero together next to each other (this changes no score), or reward zeros in training.
       - *Fixed nodes:* also test a new network with a fixed number of nodes per move, such
         as 25,000, as Cinder does. That separates its quality from its speed.
       - *More positions first:* with the 36 million positions of the first network, 256 hidden
