@@ -43,7 +43,7 @@ mod chosen {
     pub const BUCKETS: usize = crate::king_buckets::COUNT;
     /// Converts the output to centipawns. Training used 400, but this network then gives
     /// about twice the scores of the first ones, for which the search has its margins.
-    pub const SCALE: i64 = 180;
+    pub const SCALE: i64 = 215;
     /// What the inputs tell about attacks, as the network was trained. The size of the file
     /// does not tell `Attacked` and `Hanging` apart.
     pub const ATTACKS: Attacks = Attacks::None;
@@ -648,14 +648,14 @@ pub(crate) mod tests {
     #[test]
     fn known_scores() {
         for (fen, normal, own_games) in [
-            ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 31, 42),
-            ("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 550, 1077),
-            ("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1", -470, -867),
-            ("r4rk1/pp3ppp/2n5/3p4/3P4/2N5/PP3PPP/R4RK1 w - - 0 1", 32, 24),
-            ("4k3/pp3p2/4r3/8/8/4R3/PP3P2/4K1N1 b - - 0 1", -761, -432),
-            ("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1", 64, 510),
-            ("2k4r/ppp5/8/8/8/8/1K3PPP/R7 w - - 0 1", 27, 6),
-            ("8/5k2/3p4/8/3K4/4P3/8/8 b - - 0 1", 1, -191),
+            ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 37, 42),
+            ("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 657, 1077),
+            ("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1", -561, -867),
+            ("r4rk1/pp3ppp/2n5/3p4/3P4/2N5/PP3PPP/R4RK1 w - - 0 1", 38, 24),
+            ("4k3/pp3p2/4r3/8/8/4R3/PP3P2/4K1N1 b - - 0 1", -909, -432),
+            ("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1", 77, 510),
+            ("2k4r/ppp5/8/8/8/8/1K3PPP/R7 w - - 0 1", 33, 6),
+            ("8/5k2/3p4/8/3K4/4P3/8/8 b - - 0 1", 2, -191),
         ] {
             let score = if cfg!(feature = "own-games") { own_games } else { normal };
             assert_eq!(Evaluator::new(0).evaluate(&fen.parse().unwrap(), 0), score, "{fen}");
