@@ -1,4 +1,5 @@
-# Plays Stormefish against the engines in scripts/opponents.txt on GitHub's computers,
+# Plays Stormefish against the engines in scripts/opponents.txt on GitHub's computers, or
+# the own-games build against those in scripts/opponents-own-games.txt,
 # and estimates its rating on the CCRL blitz scale. For releases; see the README.
 #
 # Games start only by hand. The modes:
@@ -7,7 +8,7 @@
 #   check      no games: tests the scripts, downloads every engine and starts it
 # A pull request that changes these files runs the check.
 name: Rating
-run-name: ${{ (inputs.mode || 'check') == 'check' && 'Check of the rating workflow, no games' || format('Rating of {0}, {1}', inputs.version, inputs.mode) }}
+run-name: ${{ (inputs.mode || 'check') == 'check' && 'Check of the rating workflow, no games' || format('Rating of {0}, {1}, {2} build', inputs.version, inputs.mode, inputs.build) }}
 on:
   workflow_dispatch:
     inputs:
@@ -15,10 +16,11 @@ on:
       games: { description: 'Games against each opponent, up to 1000, or 200 with cutechess', required: true, default: '200' }
       time: { description: Clock in seconds, required: true, default: 10+0.1 }
       mode: { description: 'match, cutechess, or check (no games)', type: choice, options: [match, cutechess, check], default: match }
+      build: { description: The network, type: choice, options: [normal, own-games], default: normal }
   pull_request:
     paths:
       - .github/workflows/rating.yml
-      - scripts/opponents.txt
+      - scripts/opponents*.txt
       - scripts/get_opponent.sh
       - scripts/check_engine.sh
       - scripts/rating.py
@@ -37,6 +39,7 @@ env:
   GAMES: ${{ inputs.games || '200' }}
   TIME: ${{ inputs.time || '120+1' }}
   MODE: ${{ inputs.mode || 'check' }}
+  BUILD: ${{ inputs.build || 'normal' }}
   # Jobs for each opponent.
   PARTS: 3
   CUTECHESS: Cute_Chess-1.5.1-x86_64.AppImage
@@ -57,12 +60,15 @@ jobs:
       - name: Plan the games
         id: plan
         run: |
+          list=scripts/opponents.txt
+          [[ $BUILD != own-games ]] || list=scripts/opponents-own-games.txt
+          echo "LIST=$list" >> "$GITHUB_ENV"
           max=1000
           # 200 games at 120+1 are about 3.5 hours for each job, which may run for 6.
           [[ $MODE != cutechess ]] || max=200
           [[ $GAMES =~ ^[1-9][0-9]*$ ]] && (( GAMES <= max )) || { echo "games must be 1 to $max"; exit 1; }
           {
-              echo "opponents=$(grep -v '^#' scripts/opponents.txt | cut -d' ' -f1 | jq -Rnc '[inputs]')"
+              echo "opponents=$(grep -v '^#' "$list" | cut -d' ' -f1 | jq -Rnc '[inputs]')"
               echo "parts=$(jq -nc --argjson n "$PARTS" '[range(1; $n + 1)]')"
               # In each part, an even number: every opening is played with both colours.
               echo "games=$(( (GAMES + 2 * PARTS - 1) / (2 * PARTS) * 2 ))"
@@ -72,14 +78,21 @@ jobs:
           mkdir out
           commit=$(git rev-parse --verify --quiet "origin/$VERSION^{commit}" || git rev-parse --verify "$VERSION^{commit}")
           git worktree add --quiet --detach ../engine "$commit"
-          cargo build --release --quiet --bin stormefish --manifest-path ../engine/Cargo.toml
+          features=()
+          [[ $BUILD != own-games ]] || features=(--features own-games)
+          cargo build --release --quiet --bin stormefish "${features[@]}" --manifest-path ../engine/Cargo.toml
           cargo build --release --quiet --example match --example openings_pgn
           cp ../engine/target/release/stormefish target/release/examples/match openings/lichess.txt out/
-          cp scripts/{opponents.txt,get_opponent.sh,check_engine.sh,rating.py} out/
+          cp scripts/{get_opponent.sh,check_engine.sh,rating.py} out/
+          cp "$LIST" out/opponents.txt
           target/release/examples/openings_pgn < openings/lichess.txt > out/openings.pgn
-          echo "Stormefish-$VERSION-${commit:0:7}" > out/name.txt
+          name=Stormefish-$VERSION-${commit:0:7}
+          [[ $BUILD != own-games ]] || name+=-own-games
+          echo "$name" > out/name.txt
+          # Shows which network it has: the two builds have different nodes.
+          out/stormefish bench | grep Nodes
           {
-              echo "Stormefish $VERSION (${commit:0:7})"
+              echo "Stormefish $VERSION (${commit:0:7}), $BUILD build"
               if [[ $MODE == cutechess ]]; then
                   echo "$TIME (seconds + seconds per move), 1 thread, hash 128 MB, with Cute Chess on GitHub,"
                   echo "without adjudication, pondering, books or tablebases:"
@@ -116,7 +129,7 @@ jobs:
           chmod +x engines/stormefish
           scripts/check_engine.sh engines/stormefish
           failed=
-          for name in $(grep -v '^#' scripts/opponents.txt | cut -d' ' -f1); do
+          for name in $(grep -hv '^#' scripts/opponents*.txt | cut -d' ' -f1 | sort -u); do
               echo "::group::$name"
               if scripts/get_opponent.sh "$name" opponent && scripts/check_engine.sh ./opponent; then
                   echo "- $name: starts" >> "$GITHUB_STEP_SUMMARY"

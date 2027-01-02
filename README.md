@@ -101,7 +101,7 @@ themselves. The engine never ponders without being asked to.
 
 Stormefish can search positions in advance and save the results, so that it plays its own
 openings without using its clock. The bot on Lichess uses such a book, `lichess/own.book`,
-with the 3,500 most likely positions and up to 5 moves in each, or 2 after the first 5 moves; delete the file to play without it. Elsewhere the
+with the 5,700 most likely positions and up to 5 moves in each, or 2 after the first 5 moves; delete the file to play without it. Elsewhere the
 engine thinks about every move. To make a book, first count which moves people play. The
 [Lichess database](https://database.lichess.org) (CC0) is a good source, and the first
 400 MB of a month (30 GB) should be enough:
@@ -418,6 +418,9 @@ CCRL plays longer games: 2 minutes + 1 second. Before a release, play that with
 ```sh
 gh workflow run rating.yml --ref main-candidate -f mode=cutechess -f version=v4.5 -f games=125 -f time=120+1
 ```
+
+With `-f build=own-games`, it rates the build with the network trained only on Stormefish's own
+games, against the weaker engines in `scripts/opponents-own-games.txt`.
 
 These are 1,008 games and about 44 computer hours, for a rating with a margin of about 10. Do it
 after the match against the last version has won: that match is more exact about whether the

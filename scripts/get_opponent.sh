@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Downloads an opponent from scripts/opponents.txt, and checks that it is the right file.
+# Downloads an opponent from scripts/opponents.txt or opponents-own-games.txt, and checks that it is the right file.
 #
 #   scripts/get_opponent.sh <name> <program file to write>
 set -euo pipefail
 name=$1 program=$2
-list=$(dirname "$0")/opponents.txt
-line=$(grep "^$name " "$list") || { echo "$name is not in $list" >&2; exit 2; }
+folder=$(dirname "$0")
+line=$(cat "$folder"/opponents*.txt | grep -m 1 "^$name ") || { echo "$name is not in $folder/opponents*.txt" >&2; exit 2; }
 read -r _ _ _ sum url path <<<"$line"
 download=$(mktemp)
 trap 'rm -f "$download"' EXIT
