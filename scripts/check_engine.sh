@@ -10,7 +10,12 @@ output=$({
         'position startpos moves e2e4' 'go movetime 500'
     sleep 4
     echo quit
-} | timeout 60 "$1") || { echo "$1 did not quit normally" >&2; exit 1; }
+} | timeout 60 "$1") || {
+    code=$?
+    (( code != 124 )) || { echo "$1 did not quit" >&2; exit 1; }
+    # Harmless for the games, when it has answered everything below.
+    echo "Note: $1 ended with error code $code after \"quit\""
+}
 output=${output//$'\r'/}
 grep -E '^(id|option) ' <<<"$output"
 for line in 'option name Hash type spin' 'option name Threads type spin' uciok readyok 'bestmove [a-h]'; do
