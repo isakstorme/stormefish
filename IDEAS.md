@@ -187,6 +187,25 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
       select positions must be public. Decide on the format and which part to use, and
       compare both networks in a match.
 
+      **An own network from zero** (the user's decision on 2027-01-02, for after the Leela work
+      that has been started): the present `own-games` network is free from Leela, but a third
+      of its positions, seeds 2 and 3, were scored by the old hand-written evaluation, with
+      tables from PeSTO and king safety fitted to Stockfish. So make new data, in rounds:
+      1. Round 0 knows only the rules. To decide: a network with random weights, where only the
+         results of the games teach something at first, or simple piece values (1, 3, 3, 5, 9),
+         which is faster but a little human knowledge.
+      2. Train a small network on those games, let it play the next round, and train again. Early
+         rounds need few positions and more weight on the result; later ones more positions, a
+         larger network and less weight on the result. Never add seeds 2 to 7.
+      3. Openings: random moves from the start position instead of `openings/lichess.txt`, so
+         that no human games are in the data. `examples/selfplay.rs` needs an option for that.
+      4. After each round, a short match against the round before and the present `own-games`
+         network, which is kept to compare with. Stop a round early when it gains nothing.
+      5. When it is better than the present one, it takes its place. Then tune the search for it.
+
+      The methods for search stay as they are. They were partly chosen in matches with Leela's
+      network, so say that openly in `ORIGINS.md`.
+
       Fine-tuning, not tried yet: train the finished network for a few more rounds with
       small steps, on positions from Stormefish's own games or on newer data. Do it when the
       structure is settled. Never start the `own-games` network from Leela's.
