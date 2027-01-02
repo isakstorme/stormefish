@@ -101,7 +101,8 @@ themselves. The engine never ponders without being asked to.
 
 Stormefish can search positions in advance and save the results, so that it plays its own
 openings without using its clock. The bot on Lichess uses such a book, `lichess/own.book`,
-with the 5,700 most likely positions and up to 5 moves in each, or 2 after the first 5 moves; delete the file to play without it. Elsewhere the
+with the 5,700 most likely positions. As White it has up to 5 moves in each, or 2 after the
+first 5 moves, and as Black always the one it prefers; delete the file to play without it. Elsewhere the
 engine thinks about every move. To make a book, first count which moves people play. The
 [Lichess database](https://database.lichess.org) (CC0) is a good source, and the first
 400 MB of a month (30 GB) should be enough:
@@ -121,7 +122,8 @@ cargo run --release --example build_book -- search data/moves.txt data/own.book 
 ```
 
 For more variety in the first moves and only the best ones later, add for example
-`moves=5 margin=25 early=5 late_moves=2 late_margin=10`. `build_book thin` does the same to a
+`moves=5 margin=25 early=5 late_moves=2 late_margin=10`, and `black=1` to always play the best
+move as Black. `build_book thin` does the same to a
 finished book, without new searches.
 
 Set the UCI option `BookFile` to the full path of the book to play from it. It is off by

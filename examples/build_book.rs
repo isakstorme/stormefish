@@ -20,12 +20,14 @@
 //!   early=5      use `moves` and `margin` only for the first 5 moves of each side, and after
 //!   late_moves=2   those at most this many moves,
 //!   late_margin=10  at most this much worse; without `early`, all positions are treated alike
+//!   black=1      as Black, save at most this many moves, at any time; 1 always plays the best
 //!   share=0.02   follow the opponent's moves that are played at least this often
 //!   games=10     ...and in at least this many games
 //!
-//! A book that was made without `early` can get it afterwards, without new searches:
+//! A book that was made without `early` or `black` can get one of them afterwards, without new
+//! searches:
 //!
-//!   build_book thin <moves.txt> <book> <new book> [the options of the book, with early=...]
+//!   build_book thin <moves.txt> <book> <new book> [the options of the book, and the new one]
 //!
 //! It starts from the first position, for both colours. On Stormefish's turn it follows the
 //! moves in the book, which the engine picks from at random, and on the opponent's turn the
@@ -49,7 +51,7 @@ use stormefish::types::{Color, Move};
 const USAGE: &str = "usage: build_book count <moves.txt> [min rating] [plies] [min games] < games.pgn
        build_book search <moves.txt> <book> <positions> [ms=30000] [searches=1] [hash=128]
                   [moves=3] [margin=10] [early=<moves> late_moves=<moves> late_margin=<margin>]
-                  [share=0.02] [games=10]
+                  [black=<moves>] [share=0.02] [games=10]
        build_book thin <moves.txt> <book> <new book> [the same options]";
 /// The book ends here, also when pieces go back and forth.
 const MAX_PLIES: usize = 60;
@@ -132,13 +134,19 @@ struct Choices {
     early: Choice,
     /// From this ply on, another choice.
     late: Option<(usize, Choice)>,
+    /// At most this many moves as Black.
+    black: Option<usize>,
 }
 
 impl Choices {
-    fn at(&self, ply: usize) -> Choice {
-        match self.late {
+    fn at(&self, ply: usize, us: Color) -> Choice {
+        let choice = match self.late {
             Some((from, late)) if ply >= from => late,
             _ => self.early,
+        };
+        match self.black {
+            Some(most) if us == Color::Black => Choice { moves: choice.moves.min(most), ..choice },
+            _ => choice,
         }
     }
 }
@@ -283,7 +291,7 @@ fn thin(text: &str, header: &str, opponent: &Opponent, choices: &Choices) -> Res
             continue;
         };
         let board: Position = format!("{position} 0 1").parse().map_err(|e| format!("{e}"))?;
-        let choice = choices.at(plies.get(position).copied().unwrap_or(MAX_PLIES));
+        let choice = choices.at(plies.get(position).copied().unwrap_or(MAX_PLIES), board.side_to_move());
         let mut moves = book.get(&board).unwrap_or_default().to_vec();
         let best = moves.iter().map(|&(_, score)| score).max().unwrap_or(0);
         moves.retain(|&(_, score)| score >= best - choice.margin);
@@ -405,7 +413,7 @@ impl Settings {
     fn parse(options: &[String]) -> Result<Self, Error> {
         let (mut ms, mut searches, mut hash, mut moves, mut margin) = (30_000, 1, 128, 3, 10);
         let (mut min_share, mut min_games) = (0.02, 10);
-        let (mut early, mut late_moves, mut late_margin) = (None, None, None);
+        let (mut early, mut late_moves, mut late_margin, mut black) = (None, None, None, None);
         for option in options {
             match option.split_once('=').ok_or(USAGE)? {
                 ("ms", value) => ms = value.parse()?,
@@ -416,6 +424,7 @@ impl Settings {
                 ("early", value) => early = Some(value.parse::<usize>()?),
                 ("late_moves", value) => late_moves = Some(value.parse()?),
                 ("late_margin", value) => late_margin = Some(value.parse()?),
+                ("black", value) => black = Some(value.parse()?),
                 ("share", value) => min_share = value.parse()?,
                 ("games", value) => min_games = value.parse()?,
                 _ => return Err(USAGE.into()),
@@ -426,9 +435,9 @@ impl Settings {
             (None, None, None) => None,
             _ => return Err("early, late_moves and late_margin belong together".into()),
         };
-        let choices = Choices { early: Choice { moves, margin }, late };
+        let choices = Choices { early: Choice { moves, margin }, late, black };
         let wrong = |c: Choice| c.moves == 0 || c.margin < 0;
-        if ms == 0 || searches == 0 || hash == 0 || wrong(choices.early) || late.is_some_and(|l| wrong(l.1)) {
+        if ms == 0 || searches == 0 || hash == 0 || wrong(choices.early) || late.is_some_and(|l| wrong(l.1)) || black == Some(0) {
             return Err("ms, searches, hash and moves must be at least 1, and margins at least 0".into());
         }
         Ok(Settings { ms, searches, hash, choices, min_share, min_games })
@@ -455,10 +464,13 @@ impl Settings {
 
     /// What the scores and the choice of moves depend on, for the second line of the book.
     fn text(&self) -> String {
-        let Choices { early, late } = self.choices;
+        let Choices { early, late, black } = self.choices;
         let mut text = format!("{} moves={} margin={}", self.scores(), early.moves, early.margin);
         if let Some((from, late)) = late {
             text += &format!(" early={} late_moves={} late_margin={}", from / 2, late.moves, late.margin);
+        }
+        if let Some(most) = black {
+            text += &format!(" black={most}");
         }
         text
     }
@@ -468,7 +480,12 @@ fn thin_file(args: &[String]) -> Result<(), Error> {
     let [games, old, new, options @ ..] = args else { return Err(USAGE.into()) };
     let settings = Settings::parse(options)?;
     let text = std::fs::read_to_string(old).map_err(|e| format!("{old}: {e}"))?;
-    let before = Settings { choices: Choices { late: None, ..settings.choices }, ..settings };
+    // Without the newest restriction: `black`, or else `early`.
+    let before = match settings.choices {
+        choices @ Choices { black: Some(_), .. } => Choices { black: None, ..choices },
+        choices => Choices { late: None, ..choices },
+    };
+    let before = Settings { choices: before, ..settings };
     if !text.starts_with(&format!("{FORMAT}\n# {}\n", before.text())) {
         return Err(format!("{old} was not made with {}", before.text()).into());
     }
@@ -496,7 +513,7 @@ fn search(args: &[String]) -> Result<(), Error> {
                     let time = Some(Duration::from_millis(ms));
                     let limits = Limits { movetime: time, ..Default::default() };
                     let result = work(&building, &changed, total, |board, ply| {
-                        let Choice { moves, margin } = choices.at(ply);
+                        let Choice { moves, margin } = choices.at(ply, board.side_to_move());
                         search_moves(&mut searcher, board, limits.clone(), moves, margin)
                     });
                     if let Err(e) = result {
@@ -646,9 +663,11 @@ mod tests {
     fn more_choice_early_than_later() {
         let early = Choice { moves: 5, margin: 25 };
         let late = Choice { moves: 2, margin: 10 };
-        let choices = Choices { early, late: Some((2, late)) };
-        assert_eq!([0, 1, 2, 9].map(|ply| choices.at(ply)), [early, early, late, late]);
-        assert_eq!(Choices { early, late: None }.at(50), early);
+        let choices = Choices { early, late: Some((2, late)), black: None };
+        for us in [Color::White, Color::Black] {
+            assert_eq!([0, 1, 2, 9].map(|ply| choices.at(ply, us)), [early, early, late, late]);
+            assert_eq!(Choices { late: None, ..choices }.at(50, us), early);
+        }
 
         // The first position is early. After 1. e4 e5, White is at ply 2.
         let start = Position::default();
@@ -666,6 +685,29 @@ mod tests {
         let thinned = thin(&text, &header, &opponent(), &choices).unwrap();
         let second = SearchedBook::line(&later, &scored(&wide[..2]));
         assert_eq!(thinned, format!("{header}# note\n{first}{second}"));
+    }
+
+    #[test]
+    fn black_can_have_less_choice() {
+        let early = Choice { moves: 5, margin: 25 };
+        let late = Choice { moves: 2, margin: 10 };
+        let choices = Choices { early, late: Some((2, late)), black: Some(1) };
+        assert_eq!([0, 2].map(|ply| choices.at(ply, Color::White)), [early, late]);
+        assert_eq!([1, 3].map(|ply| choices.at(ply, Color::Black).moves), [1, 1]);
+
+        let start = Position::default();
+        let mut reply = start.clone();
+        reply.play("e2e4".parse().unwrap());
+        let scored = |moves: &[(&str, i32)]| -> Scored {
+            moves.iter().map(|(mv, score)| (mv.parse().unwrap(), *score)).collect()
+        };
+        let white = SearchedBook::line(&start, &scored(&[("e2e4", 50), ("d2d4", 40)]));
+        let black = [("c7c5", -32), ("e7e5", -43), ("e7e6", -46)];
+        let text = format!("{FORMAT}\n# wide\n{white}{}", SearchedBook::line(&reply, &scored(&black)));
+        let header = format!("{FORMAT}\n# thin\n");
+        let thinned = thin(&text, &header, &opponent(), &choices).unwrap();
+        let best = SearchedBook::line(&reply, &scored(&black[..1]));
+        assert_eq!(thinned, format!("{header}{white}{best}"));
     }
 
     #[test]
