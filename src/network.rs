@@ -49,7 +49,7 @@ mod chosen {
     pub const ATTACKS: Attacks = Attacks::None;
     /// What follows the hidden values: `Direct`, or for a network trained with `LAYERS`,
     /// `crate::small_layers::Layers<8, 4>` or `Layers<16, 8>`.
-    pub type Chosen = super::Direct;
+    pub type Chosen = crate::small_layers::Layers<8, 4>;
 }
 #[cfg(feature = "own-games")]
 #[macro_use]
@@ -648,14 +648,14 @@ pub(crate) mod tests {
     #[test]
     fn known_scores() {
         for (fen, normal, own_games) in [
-            ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 39, 42),
-            ("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 1347, 1077),
-            ("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1", -1291, -867),
-            ("r4rk1/pp3ppp/2n5/3p4/3P4/2N5/PP3PPP/R4RK1 w - - 0 1", 27, 24),
-            ("4k3/pp3p2/4r3/8/8/4R3/PP3P2/4K1N1 b - - 0 1", -555, -432),
-            ("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1", 3, 510),
-            ("2k4r/ppp5/8/8/8/8/1K3PPP/R7 w - - 0 1", -1, 6),
-            ("8/5k2/3p4/8/3K4/4P3/8/8 b - - 0 1", -20, -191),
+            ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 31, 42),
+            ("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", 550, 1077),
+            ("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1", -470, -867),
+            ("r4rk1/pp3ppp/2n5/3p4/3P4/2N5/PP3PPP/R4RK1 w - - 0 1", 32, 24),
+            ("4k3/pp3p2/4r3/8/8/4R3/PP3P2/4K1N1 b - - 0 1", -761, -432),
+            ("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1", 64, 510),
+            ("2k4r/ppp5/8/8/8/8/1K3PPP/R7 w - - 0 1", 27, 6),
+            ("8/5k2/3p4/8/3K4/4P3/8/8 b - - 0 1", 1, -191),
         ] {
             let score = if cfg!(feature = "own-games") { own_games } else { normal };
             assert_eq!(Evaluator::new(0).evaluate(&fen.parse().unwrap(), 0), score, "{fen}");
