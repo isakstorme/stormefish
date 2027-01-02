@@ -257,8 +257,11 @@ Every agent uses extra Claude usage, so add a role only when it proves useful.
         4 inputs are not all zero: with 16 values 7 to 9% slower at 10% of them, 17% at 30% and
         21% at 50%; with 8 values 5%, 11% and 14%. So it is not too slow to try. The
         trainer and the engine know this structure now (`LAYERS=8` or `16`, same branch, not
-        merged). Next: a training of about 15 superbatches for 8, 16 and without layers, to
-        compare their errors and that share, and then a full training of the best.
+        merged). In short trainings on 2027-01-02, 8 values had a 2.4% lower error and 16 a 1.7%
+        lower one, but 66% of the groups were not zero, so the engine was 16% and 23% slower.
+        A full training with 8 is started. If it is not clearly better, first try to make
+        more groups zero: put hidden values that are often zero together next to each other
+        (this changes no score), or reward zeros in the training.
       - *Fixed nodes:* also test a new network with a fixed number of nodes per move, such
         as 25,000, as Cinder does. That separates its quality from its speed.
       - *More positions first:* with the 36 million positions of the first network, 256 hidden
